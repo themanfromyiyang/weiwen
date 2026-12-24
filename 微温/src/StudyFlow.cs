@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -296,8 +297,16 @@ namespace WeiWen
                     {
                         CancelThinking();return;
                     }
+                    var requestLesson=lesson;
                     void SelectCandidate(StudyResult analysis)
                     {
+                        if(analysis.Source!=null && (!options.Dialogue || lesson!=requestLesson ||
+                            State.LessonBubbles.Any(b=>b.Question.Source==analysis.Source)))
+                        {
+                            analysis.Source=null;
+                            analysis.Question=null;
+                            analysis.Merge=null;
+                        }
                         var chosen=lesson.Choose(analysis);
                         if(chosen!=analysis.Question)analysis.Merge=null;
                         analysis.Question=chosen;
@@ -306,7 +315,9 @@ namespace WeiWen
                     string notes=memory.Notes(end,notesFrom);
                     if(State.Mode==Mode.Cloud)
                     {
-                        var history=lesson.Context();
+                        var history=lesson.Context(options.Dialogue);
+                        if(options.Dialogue && (ask||opportunity))
+                            history+=lesson.Recall(notes,State.LessonBubbles.Select(b=>b.Question.Source));
                         using(var images=memory.RequestImages(!options.TextOnly,end,notesFrom,ask||opportunity))
                         {
                             if(!Guard())return;
@@ -406,6 +417,8 @@ namespace WeiWen
                     if(result!=null)
                     {
                         Publish(q,generation,result.Topic);
+                        var applied=lesson.FindIdea(q.Source);
+                        if(applied!=null && State.Active?.Question==q)applied.LastExample=result.Topic+" "+result.Summary;
                         QuestionFusion.Cloud(State,lesson,result,State.Active,Now);
                     }
                     else

@@ -46,7 +46,7 @@ namespace WeiWen
             State.Joined+=q=>{lesson.Asked(q);LogQuestion(q);};
             State.Interval=Config.Interval;
             WindowStartupLocation=WindowStartupLocation.Manual;
-            Title="微温";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
+            Title=Brand.Name;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
             Background=Brushes.Transparent;ShowInTaskbar=false;ShowActivated=false;
             AllowsTransparency=true; Topmost=true; Width=1000; Height=804;
             Left=0;Top=0;

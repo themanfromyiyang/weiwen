@@ -15,6 +15,17 @@ namespace WeiWen
     }
     internal sealed class Entry
     {
+        internal const string QuestionPrefix=Brand.Name+" 问  ";
+
+        // Update legacy speaker labels only for display, leaving lesson text and transcripts intact.
+        internal static string DisplayLine(string line)
+        {
+            const string question="微温问  ",reply="微温  ";
+            if(line.StartsWith(question,StringComparison.Ordinal))return QuestionPrefix+line.Substring(question.Length);
+            if(line.StartsWith(reply,StringComparison.Ordinal))return Brand.Name+"  "+line.Substring(reply.Length);
+            return line;
+        }
+
         public string Id=Guid.NewGuid().ToString("N"),Title="",Scope="",Learned="";
         public DateTime Updated=DateTime.Now;
         public Mode Mode;
@@ -22,6 +33,7 @@ namespace WeiWen
         public double Completed,Confirmed;
         public Kind Next;
         public int Turn;
+        public Teaching[] Growth;
         public string[] Notes={},Topics={},Asked={},Taught={};
         public string Understanding="",Stage="";
         public List<string> Lines=new List<string>();
@@ -97,13 +109,17 @@ namespace WeiWen
         }
         void LogQuestion(Question q)
         {
-            if(entry!=null)entry.Lines.Add("微温问  "+q.Text);
+            if(entry==null)return;
+            var idea=lesson.FindIdea(q.Source);
+            entry.Lines.Add(idea==null?Entry.QuestionPrefix+q.Text:"试着用 #"+idea.Id+"  "+q.Text+"  ← "+idea.Idea);
         }
         void LogReply(Bubble bubble,ResponseLine line)
         {
             if(entry==null||line.Kind=="retry")return;
             if(journal.Transcripts&&!string.IsNullOrEmpty(line.Transcript))entry.Lines.Add("我说  "+line.Transcript);
-            entry.Lines.Add("微温  "+line.Text);
+            var origin=bubble.Question.Origin??bubble.Question.Text;
+            entry.Lines.Add((line.RecordLabel??Brand.Name)+"  "+line.Text+
+                (line.RecordLabel?.StartsWith("学到")==true?"  ← "+origin:""));
             line.Transcript=null;
         }
         void SnapshotEntry()
@@ -118,7 +134,7 @@ namespace WeiWen
             entry.Pending=State.Bubbles.Where(b=>b.Owner==entry&&(State.Phase!=Phase.Dissolving||b!=State.Active))
                 .Select(b=>new Pending{Text=b.Question.Text,Kind=b.Question.Kind,Topic=b.Topic}).ToArray();
             entry.Notes=lesson.Notes();entry.Topics=lesson.Topics();entry.Asked=lesson.AskedTexts();
-            entry.Learned=learned;entry.Taught=lesson.Teachings();entry.Understanding=lesson.Understanding;entry.Stage=lesson.Stage;
+            entry.Learned=learned;entry.Growth=lesson.Growth();entry.Taught=lesson.Teachings();entry.Understanding=lesson.Understanding;entry.Stage=lesson.Stage;
         }
         void SaveEntry(bool finish)
         {

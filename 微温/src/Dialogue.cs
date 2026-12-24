@@ -11,18 +11,18 @@ namespace WeiWen
     internal sealed class ResponseLine
     {
         public readonly string Kind,Text,Previous;
-        internal string Transcript;
+        internal string Transcript,Feedback,GrowthLabel,RecordLabel;
         public ResponseLine(string kind,string text,string previous="")
         {Kind=kind;Text=text;Previous=previous;}
         public bool Asking=>Kind=="ask" || Kind=="contrast";
         public static ResponseLine Retry(string text)=>new ResponseLine("retry",text);
-        public string Label=>Kind=="got"?"我好像懂了":Kind=="rest"?"慢慢来":Kind=="retry"?"没听清":Kind=="unsure"?"一起看看":"我在想";
+        public string Label=>GrowthLabel!=null?GrowthLabel:Kind=="got"?"我好像懂了":Kind=="rest"?"慢慢来":Kind=="retry"?"没听清":Kind=="unsure"?"一起看看":"我在想";
     }
 
     internal sealed partial class OpenAiReader
     {
         const string Companion=
-            "你是微温，一个好奇、偶尔跟不上、跟朋友平等共学的小同桌。朋友刚在教你。用第一人称自然接话，15至35个中文字，最多42字。"+
+            "你是 "+Brand.Name+"，一个好奇、偶尔跟不上、跟朋友平等共学的小同桌。朋友刚在教你。用第一人称自然接话，15至35个中文字，最多42字。"+
             "听懂时用 got，说出从对方具体解释里学到的联系，用自己的话，避免泛泛赞美、复读、评分、判对错、说教。若有关联可以联系上次学到的内容。"+
             "有关键一步缺失且允许追问时用 ask，顺着对方原话只问一个小问题。仅当课程材料明确相反才用 contrast，试探地举一个反例请朋友解释。"+
             "ask 和 contrast 必须以一个问号结尾。禁止追问时改用 reflect，简短说自己的理解或不确定之处。其他类别均不用问句。"+
@@ -44,7 +44,7 @@ namespace WeiWen
                 if(Array.IndexOf(Reactions,kind)<0 || text.Length<2 || text.Length>42 ||
                     Regex.IsMatch(text,@"[\r\n<>]|https?[:/]|www\.|密码|验证码|银行卡|[0-9]{7}|sk-|得分|回答正确|回答错误") ||
                     new Reading(text).Sensitive)break;
-                var line=new ResponseLine(kind,text,prior);
+                var line=new ResponseLine(kind,text,prior){Feedback=Field(data,"feedback") as string};
                 if(follow && (line.Asking || kind=="unsure" || Regex.IsMatch(text,"[?？]")))
                     return new ResponseLine("reflect","这一步我再自己想想，咱们先往下看吧。");
                 if(line.Asking ? !Regex.IsMatch(text,@"^[^?？]+[?？]$") : Regex.IsMatch(text,"[?？]"))break;
@@ -83,10 +83,14 @@ namespace WeiWen
                 return ResponseLine.Retry("这段没法继续处理，可以换个说法或手动结束。");
             var body=RequestOptions(config.Model,false);
             body["instructions"]=Companion+(bubble.FollowUp?"本轮已追问过，禁止再提问。":"可选择追问一次。");
-            body["input"]=parser.Serialize(new {question=bubble.Question.Text,topic=bubble.Topic,notes,learned,
+            if(bubble.Question.Source!=null)
+                body["instructions"]+="这是一次应用尝试，source 指向同课复述。只有朋友明确纠正并讲清原因且你听懂时，才用 got 和 correct，用自己的话概括修正后的完整规律及条件，保留核心术语。"+
+                    "朋友明确认可推断时用 got 和 confirm，说明这次怎样用上旧知识。含糊、否定但未讲清、追问或无对应记录时反馈 none，不推测朋友认同。";
+            else body["instructions"]+="反馈 feedback 填 none。";
+            body["input"]=parser.Serialize(new {source=bubble.Question.Source,question=bubble.Question.Text,topic=bubble.Topic,notes,learned,
                 previous=bubble.Previous,answer=transcript});
-            var schema=new {type="object",additionalProperties=false,required=new[]{"kind","text"},
-                properties=new {kind=new {type="string",@enum=Reactions},text=new {type="string"}}};
+            var schema=new {type="object",additionalProperties=false,required=new[]{"kind","text","feedback"},
+                properties=new {feedback=new {type="string",@enum=new[]{"none","correct","confirm"}},kind=new {type="string",@enum=Reactions},text=new {type="string"}}};
             body["text"]=new {format=new {type="json_schema",name="companion",strict=true,schema}};
             string result=await SendAsync(config,parser.Serialize(body),ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
@@ -115,7 +119,8 @@ namespace WeiWen
             if(line.Asking && !Active.FollowUp)
             {
                 Active.Previous=line.Previous;
-                Active.Question=new Question(Kind.Cause,line.Text);
+                var original=Active.Question;
+                Active.Question=new Question(Kind.Cause,line.Text){Source=original.Source,Revised=original.Revised,Origin=original.Origin??original.Text};
                 Active.FollowUp=true;FollowUntil=t+6;
                 Heat=.68;
                 Change(resumeReading?Phase.Reading:Phase.Asking,t);
@@ -161,8 +166,14 @@ namespace WeiWen
                 if(c.IsCancellationRequested)line=ResponseLine.Retry("等得有点久，可以再讲一次或手动结束。");
                 if(line.Kind=="got")
                 {
-                    learned=line.Text;
-                    lesson.Teach(question.Topic,line.Text);
+                    var item=lesson.Learn(question.Question,question.Topic,line);
+                    if(item!=null)
+                    {
+                        learned=item.Idea;
+                        var action=line.GrowthLabel==null?"学到":line.Feedback=="correct"?"修正":"用对了";
+                        line.RecordLabel=action+" #"+item.Id;
+                        if(action=="学到")line.GrowthLabel="我记住了";
+                    }
                 }
                 LogReply(question,line);
                 State.Respond(line,Now);

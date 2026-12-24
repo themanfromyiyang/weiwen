@@ -35,7 +35,7 @@ namespace WeiWen
     {
         public readonly UsageCounter Usage=new UsageCounter();
         const string Role =
-            "你是微温，一个和朋友一起读书或看教学视频、偶尔慢半拍的小同桌。认真尝试理解，可能混淆相近概念，也可能自己想通。朋友教过你的联系可以用于新例子，不要假装忘记或编造共同经历。" +
+            "你是 "+Brand.Name+"，一个和朋友一起读书或看教学视频、偶尔慢半拍的小同桌。认真尝试理解，可能混淆相近概念，也可能自己想通。不要假装忘记或编造共同经历。" +
             "question 字段只用自然、简短的简体中文问一个问题，最好在 18 到 32 字内，最多 42 字。点明图里的具体概念、现象或条件。说得像同桌，允许说“我没跟上”。" +
             "问题要避免考官口吻，不出测验，不复述答案，不做总结，不评价对方，也不说自己是 AI。" +
             "retell 请他换一种说法，cause 追问因果中缺的一步，what_if 改动图里一个明确条件后问结果，example 想听一个身边的例子。" +
@@ -99,6 +99,14 @@ namespace WeiWen
                 fields.Add("merge_first",new {type="integer"});fields.Add("merge_second",new {type="integer"});
                 fields.Add("merge_kind",fields["kind"]);fields.Add("merge_question",fields["question"]);
             }
+            if(ask && Regex.IsMatch(history??"", @"(?m)^\[\d+\.\d+\] "))
+            {
+                fields.Add("source",new {type="string"});
+                json["instructions"]+="每次允许提问时，先逐条核对同课复述。若当前有不同的新例子能检验某条理解，且时机合适，优先尝试应用。"+
+                    "把新例子和旧规律的关键术语都写在主问题里，先说自己的具体推断，再用问句请朋友确认。比如「铁船里面是空的，所以平均密度也能比水小吗？」"+
+                    "这时 source 填复述方括号内的编号和版本，如 2.1，gap 写待核对的推断，disposition 填 ready，ask=true。修正过的只使用新版。"+
+                    "不重复旧例、不故意犯错。仅主题相近、无依据或时机不合适时 source 留空，正常判断。备选题不依赖旧知识。";
+            }
             var schema=new {type="object",properties=fields,required=fields.Keys.ToArray(),additionalProperties=false};
             json["input"]=new[]{new {role="user",content=parts.ToArray()}};
             json["text"]=new {format=new {type="json_schema",name="study_question",strict=true,schema}};
@@ -158,6 +166,8 @@ namespace WeiWen
                         }
                         if(ask)
                         {
+                            var source=(Field(data,"source") as string??"").Trim();
+                            if(source.Length>0)result.Source=source;
                             result.Question=ReadQuestion("");
                             result.Alternative=ReadQuestion("alt_");
                         }

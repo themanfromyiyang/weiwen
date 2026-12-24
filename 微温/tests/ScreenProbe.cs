@@ -40,8 +40,8 @@ namespace WeiWen
             var lines=new TextBlock{Text="我们会高估自己对熟悉事物的理解。\n自己讲一遍，才发现哪里说不清。",Margin=new Thickness(0,23,0,15),
                 FontFamily=Font,FontSize=22,LineHeight=37,Foreground=B(Text)};
             page.Children.Add(lines);
-            page.Children.Add(new TextBlock{Text="微温正在测试识字，只读取这张示例卡片",FontFamily=Font,Foreground=B(Hint),FontSize=14});
-            var w=new Window{Title="微温 · 示例卡片",Topmost=true,ShowInTaskbar=false,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
+            page.Children.Add(new TextBlock{Text=Brand.Name+" 正在测试识字，只读取这张示例卡片",FontFamily=Font,Foreground=B(Hint),FontSize=14});
+            var w=new Window{Title=Brand.Name+" · 示例卡片",Topmost=true,ShowInTaskbar=false,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
                 WindowStartupLocation=WindowStartupLocation.CenterScreen,Width=670,Height=300,Content=page,Background=B("FFF2ED")};
             app.MainWindow=w;
             w.ContentRendered+=async (s,e)=>{
@@ -85,7 +85,7 @@ namespace WeiWen
                     await pump;
                     if(frames<38 || selected<3 || selected>=frames)throw new InvalidOperationException($"Fixture stream: {frames} frames, {selected} OCR images.");
                     Console.WriteLine($"PASS: owned WPF card, 3 seconds, {frames} captures, {selected} key frames verified with Windows OCR.");
-                    w.Title="微温 · 第二张示例卡片";
+                    w.Title=Brand.Name+" · 第二张示例卡片";
                     if(area.TestUnchanged())throw new InvalidOperationException("Could not detect title change.");
                     Console.WriteLine("PASS: old context invalidated when the fixture changed.");
                     result=0;

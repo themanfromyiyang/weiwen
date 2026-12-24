@@ -32,7 +32,8 @@ namespace WeiWen
         {
             try
             {
-                if(args[0]=="--context"){ContextChecks();RollingChecks();return 0;}
+                if(args[0]=="--growth-preview"){GrowthPreview();return 0;}
+                if(args[0]=="--context"){GrowthChecks();ContextChecks();RollingChecks();return 0;}
                 if(args[0]=="--cluster"){ClusterChecks();return 0;}
                 if(args[0]=="--menu-film"){Render.BubbleBreathFilm(true);return 0;}
                 if(args[0]=="--breath"){Render.BubbleBreathFilm();return 0;}
@@ -74,7 +75,7 @@ namespace WeiWen
                 if(args[0]=="--response-preview"){ResponsePreview();return 0;}
                 if(args[0]=="--dialogue"){DialogueChecks();FusionChecks();return 0;}
                 if(args[0]!="--test")return 2;
-                ContextChecks();RollingChecks();ClusterChecks();DialogueChecks();
+                GrowthChecks();ContextChecks();RollingChecks();ClusterChecks();DialogueChecks();
                 CrownChecks();SoftMotionChecks();TendrilChecks();GravityChecks();GazeChecks();ThermalChecks();BodyChecks();
                 Motion(); Timelines(); Skeleton(); Questions(); Audio(); PreferencesUI(); Visuals(); FogChecks(); SuspendChecks(); Modes();
                 CatalogUi();CatalogTransport().GetAwaiter().GetResult();
@@ -233,6 +234,8 @@ namespace WeiWen
             var encrypted=config.Encode();
             Check(!Encoding.UTF8.GetString(encrypted).Contains(config.ApiKey) && Preferences.Decode(encrypted).ApiKey==config.ApiKey,"Windows DPAPI round-trip with dummy key");
             var panel=new SettingsPanel(new Preferences());
+            Check(panel.Children.OfType<DockPanel>().SelectMany(row=>row.Children.OfType<Button>())
+                .Any(button=>Equals(button.Content,"退出 THERMIND")),"Settings offer a THERMIND exit action");
             Preferences received=null;
             panel.Persist=x=>received=x;
             panel.KeyBox.Password="sample-only";Invoke(panel.SaveButton);

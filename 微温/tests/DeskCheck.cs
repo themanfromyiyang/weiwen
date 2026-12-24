@@ -11,7 +11,7 @@ namespace WeiWen
         static int Main()
         {
             var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
-            var host=new BuddyWindow(true){Title="微温 · 交互验证",ShowInTaskbar=true};
+            var host=new BuddyWindow(true){Title=Brand.Name+" · 交互验证",ShowInTaskbar=true};
             app.MainWindow=host;
             host.Loaded+=(s,e)=>
             {

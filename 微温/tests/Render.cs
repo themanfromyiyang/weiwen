@@ -9,6 +9,7 @@ namespace WeiWen
 {
     internal static partial class Render
     {
+        internal const string PreviewPrefix=@"preview\"+Brand.Name+"-";
         public static RenderTargetBitmap Paint(int width,int height,double scale,Action<DrawingContext> action)
         {
             var view=new DrawingVisual();

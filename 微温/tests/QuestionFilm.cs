@@ -25,14 +25,14 @@ namespace WeiWen
                 d.DrawRectangle(new LinearGradientBrush(C("312F49"),C("201F34"),61),null,new Rect(0,0,w,h));
                 d.DrawEllipse(Puff(C("8368C5"),.22),null,new Point(564,155),513,515);
                 d.DrawEllipse(Puff(C("EF9F93"),.13),null,new Point(203,505),419,404);
-                Say(d,"微温",42,33,22,"FFEADA",true);
-                Line(d,Stroke(C("EBDAFF"),1,.44),109,39,109,60);
-                Say(d,"提问气泡",129,37,17,"D4CDEA");
+                double divider=FilmBrand(d,42,33,22,"FFEADA")+22;
+                Line(d,Stroke(C("EBDAFF"),1,.44),divider,39,divider,60);
+                Say(d,"提问气泡",divider+20,37,17,"D4CDEA");
                 Say(d,"模拟讲解",740,42,14,"BDB6D4");
             });
             Directory.CreateDirectory("preview");
             var bytes=new byte[w*h*4];
-            string file=Path.GetFullPath(@"preview\微温-提问气泡.mp4");
+            string file=Path.GetFullPath(PreviewPrefix+"提问气泡.mp4");
             Marshal.ThrowExceptionForHR(StartVideo(file,w,h,fps));
             try
             {

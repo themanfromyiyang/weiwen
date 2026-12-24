@@ -23,13 +23,13 @@ namespace WeiWen
                 d.DrawRectangle(new LinearGradientBrush(C("312F49"),C("201F34"),61),null,new Rect(0,0,width,height));
                 d.DrawEllipse(Puff(C("8368C5"),.22),null,new Point(564,155),513,515);
                 d.DrawEllipse(Puff(C("EF9F93"),.13),null,new Point(203,505),419,404);
-                Say(d,"微温",42,33,22,"FFEADA",true);
-                Line(d,Stroke(C("EBDAFF"),1,.44),109,39,109,60);
-                Say(d,"身体动作",129,37,17,"D4CDEA");
+                double divider=FilmBrand(d,42,33,22,"FFEADA")+22;
+                Line(d,Stroke(C("EBDAFF"),1,.44),divider,39,divider,60);
+                Say(d,"身体动作",divider+20,37,17,"D4CDEA");
             });
             byte[] bytes=new byte[width*height*4];
             Directory.CreateDirectory("preview");
-            var path=Path.GetFullPath(@"preview\微温-呼吸与身体动作.mp4");
+            var path=Path.GetFullPath(PreviewPrefix+"呼吸与身体动作.mp4");
             Marshal.ThrowExceptionForHR(StartVideo(path,width,height,fps));
             try
             {

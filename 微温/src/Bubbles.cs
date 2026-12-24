@@ -86,7 +86,7 @@ namespace WeiWen
         public bool Propose(Bubble a,Bubble b,Question combined,string topic,double now)
         {
             if(Fusion!=null || a==b || !LessonBubbles.Contains(a) || !LessonBubbles.Contains(b) ||
-                a.FollowUp || b.FollowUp || a.Joined || b.Joined || combined==null || bubbles.Any(x=>x.Question.Text==combined.Text))
+                a.Question.Source!=null || b.Question.Source!=null || a.FollowUp || b.FollowUp || a.Joined || b.Joined || combined==null || bubbles.Any(x=>x.Question.Text==combined.Text))
                 return false;
             double settle=Math.Max(a.Born,b.Born)+3.35-now;
             Fusion=new Fusion(a,b,combined,topic,Math.Max(.85,settle));

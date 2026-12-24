@@ -16,7 +16,12 @@ namespace WeiWen
             a.Update(2,true);a.Menu=true;
             var m=a.Cluster;
             foreach(var title in new[]{"认知负荷理论","Unity 角色控制器","格式塔心理学"})
-                m.Items.Add(new Entry{Title=title,Completed=1800,Lines={"微温问  为什么过多的动画反而会让人更难理解知识？","我说  因为它会占用工作记忆。"},Pending=new[]{new Pending{Text="怎样区分内在和外在认知负荷？"}}});
+                m.Items.Add(new Entry{Title=title,Completed=1800,Lines={Entry.QuestionPrefix+"为什么过多的动画反而会让人更难理解知识？","我说  因为它会占用工作记忆。"},Pending=new[]{new Pending{Text="怎样区分内在和外在认知负荷？"}}});
+            Check(Entry.DisplayLine("微温问  为什么？")=="THERMIND 问  为什么？" &&
+                Entry.DisplayLine("微温  我懂了")=="THERMIND  我懂了" &&
+                Entry.DisplayLine("我说  微温问  为什么？")=="我说  微温问  为什么？" &&
+                Entry.DisplayLine(m.Items[0].Lines[0])==m.Items[0].Lines[0],
+                "Display legacy speaker labels as THERMIND without altering transcripts or current labels");
             m.Current=m.Items[0];
             void Save(string name,double t)
             {
@@ -100,6 +105,7 @@ namespace WeiWen
             Check(m.Hit(a.Panel.TopLeft+new Vector(61,309))==ActionId.BackPage,"History previous page");
             double now=0;
             var demo=new BuddyWindow(true,new Preferences(),null,()=>0,()=>now,new OpenAiReader());
+            Check(demo.Title=="THERMIND","Companion window title uses THERMIND");
             demo.InitializeTestStage();demo.StartStudy(Mode.Local);
             demo.ApplyAction(ActionId.Open);demo.ApplyAction(ActionId.Sample);
             for(int i=1;i<=64;i++){now=i*.1;demo.Tick();}

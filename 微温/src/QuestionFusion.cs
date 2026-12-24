@@ -90,20 +90,20 @@ namespace WeiWen
         // specific live set that was sent, never to indices that can shift in flight.
         public static string Candidates(Session state,bool asking)
         {
-            var items=state.LessonBubbles.Where(b=>!b.Joined).ToArray();
+            var items=state.LessonBubbles.Where(b=>!b.Joined && b.Question.Source==null).ToArray();
             if(state.Fusion!=null || items.Length+(asking?1:0)<2)return "";
             return string.Join("\n",items.Select(x=>x.Id+" "+x.Question.Text));
         }
         static readonly Regex Filler=new Regex(@"为什么|怎么|什么|能不能|能用|讲讲|告诉我|刚才|例子|这个|那个|如果|一个|可以|还是|时候|换个|明明|会不会|怎样|知道|情况|条件|结果|问题|一下|解释一下|不一样|哪里|影响|试试|这样|这里|那里|没有|同学|我们|发生|背后|怎样|需要|有点|给我|不同|时候");
-        internal static bool Linked(string source,string text)
+        internal static bool Linked(string source,string text,string exclude=null)
         {
             foreach(Match word in Regex.Matches(Filler.Replace(source," "),@"[\u4e00-\u9fff]{2,}|[a-zA-Z]{3,}"))
             {
-                if(word.Value[0]<128){if(Has(text,word.Value))return true;continue;}
+                if(word.Value[0]<128){if(Has(text,word.Value) && (exclude==null || !Has(exclude,word.Value)))return true;continue;}
                 for(int i=0;i+1<word.Length;i++)
                 {
                     var token=word.Value.Substring(i,2);
-                    if(!Generic.IsMatch(token) && Has(text,token))return true;
+                    if(!Generic.IsMatch(token) && Has(text,token) && (exclude==null || !Has(exclude,token)))return true;
                 }
             }
             return false;

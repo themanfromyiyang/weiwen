@@ -7,10 +7,10 @@ using System.Windows.Media;
 using Microsoft.Win32;
 using Tray=System.Windows.Forms;
 
-[assembly: AssemblyTitle("微温")]
-[assembly: AssemblyProduct("微温 · 学习搭子")]
+[assembly: AssemblyTitle(WeiWen.Brand.Name)]
+[assembly: AssemblyProduct(WeiWen.Brand.Name+" · 学习搭子")]
 [assembly: AssemblyDescription("会发热、冒泡、问问题的桌面小同学")]
-[assembly: AssemblyVersion("2.9.1.0")]
+[assembly: AssemblyVersion("2.10.0.0")]
 // build.ps1 calls csc directly. Without this attribute the CLR selects legacy TLS defaults.
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -78,13 +78,13 @@ namespace WeiWen
                     if(dismiss)trayMenu.Close();
                 };
                 trayMenu.Disposed+=(s,e)=>fade.Dispose();
-                trayMenu.Items.Add("叫回微温",null,(s,e)=>Recall());
+                trayMenu.Items.Add("叫回 "+Brand.Name,null,(s,e)=>Recall());
                 trayMenu.Items.Add("设置",null,(s,e)=>OpenSettings());
                 trayMenu.Items.Add("让它休眠",null,(s,e)=>SleepNow());
                 trayMenu.Items.Add("结束学习",null,(s,e)=>EndStudy());
                 trayMenu.Items.Add(new Tray.ToolStripSeparator());
-                trayMenu.Items.Add("退出微温",null,(s,e)=>Close());
-                tray=new Tray.NotifyIcon{Icon=trayArt,Text="微温 · 学习搭子",ContextMenuStrip=trayMenu,Visible=true};
+                trayMenu.Items.Add("退出 "+Brand.Name,null,(s,e)=>Close());
+                tray=new Tray.NotifyIcon{Icon=trayArt,Text=Brand.Name+" · 学习搭子",ContextMenuStrip=trayMenu,Visible=true};
                 tray.MouseClick+=(s,e)=>{if(e.Button==Tray.MouseButtons.Left) Recall();};
             }
             catch { /* Right-clicking the character remains available without the tray. */ }

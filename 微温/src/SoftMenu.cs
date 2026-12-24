@@ -246,7 +246,7 @@ namespace WeiWen
                 Add(ActionId.History,-124,23,82,48,0,"返回");
                 Add(ActionId.Continue,4,24,140,61,3,e==Current?"回到学习":"继续一起学");
                 if(e!=Current)Add(ActionId.Erase,122,24,70,49,1,"删除",14);
-                var text=e.Pending.Select(q=>"待答  "+q.Text).Concat(e.Lines.Where(s=>!e.Pending.Any(q=>s=="微温问  "+q.Text)).Reverse())
+                var text=e.Pending.Select(q=>"待答  "+q.Text).Concat(e.Lines.Select(Entry.DisplayLine).Where(s=>!e.Pending.Any(q=>s==Entry.QuestionPrefix+q.Text)).Reverse())
                     .Concat(e.Notes.Reverse().Select(s=>"笔记  "+s));
                 var rows=text.SelectMany(s=>BubbleArt.Lines(s.Replace("\n"," ").Replace("\r"," "),15)).ToList();
                 parts=Math.Max(1,(rows.Count+5)/6);Pages(part,parts);

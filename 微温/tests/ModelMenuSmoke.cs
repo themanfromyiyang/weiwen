@@ -24,7 +24,7 @@ namespace WeiWen
             panel.Persist=_=>{};
             var window=new Window{
                 Width=456,Height=740,WindowStartupLocation=WindowStartupLocation.CenterScreen,
-                Title="微温 · 模型菜单自检",Content=panel,WindowStyle=WindowStyle.None,
+                Title=Brand.Name+" · 模型菜单自检",Content=panel,WindowStyle=WindowStyle.None,
                 ShowInTaskbar=false,ShowActivated=false,ResizeMode=ResizeMode.NoResize,IsHitTestVisible=false
             };
             app.MainWindow=window;

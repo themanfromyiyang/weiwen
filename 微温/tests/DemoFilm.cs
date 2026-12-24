@@ -14,7 +14,7 @@ namespace WeiWen
     internal static partial class Render
     {
         const int Fw=1280,Fh=720,Fps=30;
-        const string FilmFile=@"preview\微温-交互演示.mp4";
+        const string FilmFile=PreviewPrefix+"交互演示.mp4";
         [DllImport("Video.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
         static extern int StartVideo(string path,int w,int h,int fps);
         [DllImport("Video.dll",ExactSpelling=true)]
@@ -25,6 +25,13 @@ namespace WeiWen
         static void Say(DrawingContext d,string s,double x,double y,double size,string rgb,bool bold=false,bool latin=false)
         {
             d.DrawText(Label(s,size,C(rgb),bold,1,latin),new Point(x,y));
+        }
+        static double FilmBrand(DrawingContext d,double x,double y,double size,string rgb,bool alignRight=false)
+        {
+            var name=Label(Brand.Name,size,C(rgb),true,1,true);
+            double left=alignRight?x-name.Width:x;
+            d.DrawText(name,new Point(left,y));
+            return left+name.Width;
         }
         static Point Between(Point a,Point b,double t)=>a+(b-a)*Smooth(t);
         static BitmapSource Backdrop()
@@ -47,7 +54,7 @@ namespace WeiWen
                 Say(d,"解释深度错觉",101,166,42,"FFFAF4",true);
                 Say(d,"Illusion of Explanatory Depth",105,229,18,"CCC7DC",false,true);
                 Line(d,Stroke(C("DFD6E8"),.85,.23),105,283,557,283);
-                Say(d,"微 温",1129,51,24,"49435C",true);
+                FilmBrand(d,1188,51,24,"49435C",true);
                 Say(d,"一起学的桌面搭子",1068,90,15,"605770");
                 Say(d,"交互演示    /    加速提问，模拟音量",65,662,14,"605970");
             });

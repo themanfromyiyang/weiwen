@@ -9,7 +9,7 @@ namespace WeiWen
 {
     internal static partial class Render
     {
-        const string SoftFile=@"preview\微温-软体与热流.mp4";
+        const string SoftFile=PreviewPrefix+"软体与热流.mp4";
         // Model-space cursor travel from mouse-down. Only the cursor is scripted.
         static Vector SoftDrag(int take,double u)
         {
@@ -49,9 +49,9 @@ namespace WeiWen
                 d.DrawRectangle(new LinearGradientBrush(C("29263F"),C("202135"),67),null,new Rect(0,0,Fw,Fh));
                 d.DrawEllipse(Puff(C("7763C8"),.28),null,new Point(970,150),750,594);
                 d.DrawEllipse(Puff(C("EA8F97"),.16),null,new Point(300,665),646,507);
-                Say(d,"微温",62,43,23,"FFEEE2",true);
-                Line(d,Stroke(C("D2CBE8"),1,.52),129,51,129,69);
-                Say(d,"软体动作与热量流动",147,48,17,"D4CDEA");
+                double divider=FilmBrand(d,62,43,23,"FFEEE2")+21;
+                Line(d,Stroke(C("D2CBE8"),1,.52),divider,51,divider,69);
+                Say(d,"软体动作与热量流动",divider+18,48,17,"D4CDEA");
             });
             var pet=new Thermal((int)(160*scale));
             var rig=pet.Rig;

@@ -287,7 +287,7 @@ namespace WeiWen
             if(cloud>.62)
             {
                 d.PushOpacity(Smooth((cloud-.62)/.38)*(1-Smooth(vanish*4)));
-                string heading=reacting?(reply?.Label??"微温"):follow?"我还想问问":joined?"一起想想  ·  "+q.Label:q.Label;
+                string heading=reacting?(reply?.Label??Brand.Name):follow?"我还想问问":joined?"一起想想  ·  "+q.Label:q.Label;
                 var content=Tuple.Create(heading,reacting?(reply?.Text??"让我想一想…"):q.Text,listen,reacting,ui.ShowManual,reply);
                 captions.Paint(d,t,content,(item,active)=>{
                     active=active && front && !sleeping && !ui.InFlight && vanish==0 && cloud>.8;
@@ -320,8 +320,8 @@ namespace WeiWen
                     }
                     else
                     {
-                        Microphone(d,x-(ui.CloudVoice?78:46),baseY,Dark[k],.84);
-                        Center(d,ui.CloudVoice?"按住说 · 松手上传录音":"按住和我说",x+8,baseY,13,Dark[k],true,ui.Dpi);
+                        Microphone(d,x-(ui.CloudVoice?(q.Source!=null?103:78):46),baseY,Dark[k],.84);
+                        Center(d,ui.CloudVoice?(q.Source!=null?"按住确认或纠正 · 松手上传录音":"按住说 · 松手上传录音"):"按住和我说",x+8,baseY,13,Dark[k],true,ui.Dpi);
                     }
                     if(answering && response==null)
                     {

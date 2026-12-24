@@ -10,7 +10,7 @@ namespace WeiWen
 {
     internal static partial class Render
     {
-        const string GravityFile=@"preview\微温-提手与提脚.mp4";
+        const string GravityFile=PreviewPrefix+"提手与提脚.mp4";
         const int SwingRate=48;
         sealed class LiftTake
         {
@@ -92,8 +92,8 @@ namespace WeiWen
                 d.DrawRectangle(new LinearGradientBrush(C("211F37"),C("28253E"),70),null,new Rect(0,0,Fw,Fh));
                 d.DrawEllipse(Puff(C("7A60BC"),.32),null,new Point(296,430),535,490);
                 d.DrawEllipse(Puff(C("A95878"),.27),null,new Point(975,416),520,480);
-                Say(d,"微温",54,36,24,"FFF0D8",true);
-                Say(d,"提起与落地",126,41,18,"D6CDE9");
+                double edge=FilmBrand(d,54,36,24,"FFF0D8");
+                Say(d,"提起与落地",edge+24,41,18,"D6CDE9");
                 Line(d,Stroke(C("ECE2FD"),1,.24),640,124,640,597);
                 Center(d,"提手",332,633,25,C("F7EBFF"),true);
                 Center(d,"提脚",948,633,25,C("FFEAD7"),true);

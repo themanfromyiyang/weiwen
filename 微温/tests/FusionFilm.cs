@@ -36,15 +36,15 @@ namespace WeiWen
                 d.DrawRectangle(new LinearGradientBrush(C("302C49"),C("1D1D33"),60),null,new Rect(0,0,Fw,Fh));
                 d.DrawEllipse(Puff(C("8773D5"),.25),null,new Point(886,233),566,541);
                 d.DrawEllipse(Puff(C("F09585"),.12),null,new Point(161,511),511,467);
-                Say(d,"微温",75,59,25,"FFE6D7",true);
-                Line(d,Stroke(C("EBDAFF"),1,.46),153,66,153,91);
-                Say(d,"提问气泡",176,65,17,"E6DCFB");
+                double divider=FilmBrand(d,75,59,25,"FFE6D7")+28;
+                Line(d,Stroke(C("EBDAFF"),1,.46),divider,66,divider,91);
+                Say(d,"提问气泡",divider+23,65,17,"E6DCFB");
                 Say(d,"模拟课堂   /   加速提问",1006,68,15,"CEBFDE");
                 Say(d,"光照与植物生长",74,177,38,"FFFCF7",true);
                 Say(d,"两盆花的光照不同，温度也不一样。",77,243,21,"D9CFEF");
                 Line(d,Stroke(C("FBF0FF"),1,.2),78,306,569,306);
             });
-            string file=Path.GetFullPath(@"preview\微温-气泡融合.mp4");
+            string file=Path.GetFullPath(PreviewPrefix+"气泡融合.mp4");
             var bytes=new byte[Fw*Fh*4];
             Marshal.ThrowExceptionForHR(StartVideo(file,Fw,Fh,Fps));
             try

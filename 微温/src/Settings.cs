@@ -66,8 +66,8 @@ namespace WeiWen
         internal void RequireShake()
         {
             Reveal(start,false);
-            ask.IsEnabled=false;ask.ToolTip="摇醒微温进入共读后，就能根据当前内容出题。";
-            demo.Content="试一题";demo.ToolTip="选择后需要用力摇醒微温，才会开始演示。";
+            ask.IsEnabled=false;ask.ToolTip="摇醒 "+Brand.Name+" 进入共读后，就能根据当前内容出题。";
+            demo.Content="试一题";demo.ToolTip="选择后需要用力摇醒 "+Brand.Name+"，才会开始演示。";
         }
         internal Button TestButton=>test;
         internal string Notice=>status.Text;
@@ -184,7 +184,7 @@ namespace WeiWen
             var art=new Portrait{HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(13,3,0,4),IsHitTestVisible=false};
             bar.Children.Add(art);
             var texts=new StackPanel{Margin=new Thickness(111,0,44,0),VerticalAlignment=VerticalAlignment.Center};
-            texts.Children.Add(Txt("微温",23,Text,true));
+            texts.Children.Add(Txt(Brand.Name,23,Text,true));
             var subtitle=Txt("有点跟不上时，我就冒个泡。",13,C("685770"));subtitle.Margin=new Thickness(0,4,0,0);texts.Children.Add(subtitle);
             bar.Children.Add(texts);
             var close=Btn("×");close.HorizontalAlignment=HorizontalAlignment.Right;close.VerticalAlignment=VerticalAlignment.Top;
@@ -234,7 +234,7 @@ namespace WeiWen
             test.ToolTip="仅发送一条极短的测试文字，可能产生少量 API 费用。";
             Add(Pair(remember,test,89),7);
             Add(status,4);
-            usage.Text=(meter??new UsageCounter()).ToString();usage.ToolTip="仅统计本次打开微温后，学习判断和提问返回的 usage，不含连接测试。";
+            usage.Text=(meter??new UsageCounter()).ToString();usage.ToolTip="仅统计本次打开 "+Brand.Name+" 后，学习判断和提问返回的 usage，不含连接测试。";
             Add(usage,5);
             Add(new Border{Height=1,Background=B("EDE8EF")},12);
             var choices=new StackPanel();
@@ -245,7 +245,7 @@ namespace WeiWen
             Add(choices,11);
             Add(Pair(Txt("桌面大小",13.8,Text,true),Row(sizes),222),10);
             Add(Txt("按住气泡才开麦。默认只测音量，开启语义回应后会上传录音。",12,Hint),11);
-            var quit=Btn("退出微温");quit.Background=Brushes.Transparent;quit.Foreground=B("805B70");quit.Width=84;
+            var quit=Btn("退出 "+Brand.Name);quit.Background=Brushes.Transparent;quit.Foreground=B("805B70");quit.Width=130;
             quit.HorizontalAlignment=HorizontalAlignment.Left;
             var actions=Row(start,save); start.Height=save.Height=38;
             Add(Pair(quit,actions,252),16);
@@ -374,7 +374,7 @@ namespace WeiWen
         public readonly SettingsPanel Panel;
         public SettingsWindow(Preferences p,Point anchor,UsageCounter meter=null)
         {
-            Title="微温 · 设置"; WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
+            Title=Brand.Name+" · 设置"; WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
             WindowStartupLocation=WindowStartupLocation.Manual;AllowsTransparency=true;
             Topmost=true; ShowInTaskbar=true;Background=Brushes.Transparent;FontFamily=SettingsPanel.SettingsFont;
             UseLayoutRounding=true; SnapsToDevicePixels=true;

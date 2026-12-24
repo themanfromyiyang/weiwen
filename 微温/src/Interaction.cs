@@ -13,10 +13,12 @@ namespace WeiWen
     {
         public readonly Kind Kind;
         public readonly string Text;
+        public string Source,Origin;
+        public bool Revised;
         public static readonly string[] Names = { "换句话说", "为什么", "换个条件", "举个例子" };
         public static readonly string[] Codes = { "retell", "cause", "what_if", "example" };
         public Question(Kind kind, string text) { Kind = kind; Text = text; }
-        public string Label { get { return Names[(int)Kind]; } }
+        public string Label { get { return Source==null?Names[(int)Kind]:Revised?"这回我再试试":"用你教的试试"; } }
     }
 
     // Use total travel AND decisive reversals within a short time span.

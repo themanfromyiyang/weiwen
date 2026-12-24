@@ -40,7 +40,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
 & .\build\Checks.exe --icon
 if ($LASTEXITCODE -ne 0) { throw 'Icon build failed.' }
 if (!$OnlyTools) {
-    $name = ([string][char]0x5FAE) + [char]0x6E29 + '.exe'
+    $name = 'THERMIND.exe'
     if ($Stage) {
         New-Item -ItemType Directory -Force -Path 'build\next' | Out-Null
         $name = Join-Path 'build\next' $name

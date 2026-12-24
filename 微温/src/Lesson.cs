@@ -13,6 +13,7 @@ namespace WeiWen
             (Timing=="boundary" || Timing=="review" && seconds>=Session.ReviewTarget);
         public string Topic="",Summary="";
         public Question Question,Alternative;
+        public string Source;
         public string Stage="",Understanding="",Gap="",Disposition="";
         public bool Structured=>Disposition.Length>0;
         public MergeSuggestion Merge;
@@ -86,18 +87,9 @@ namespace WeiWen
 
     // Only approved text survives sleep. Raw frames and the OCR buffer belong to ReadingMemory.
     // A bounded prompt carries the opening, the course progression and recent details.
-    internal sealed class Lesson
+    internal sealed partial class Lesson
     {
-        readonly List<string> taught=new List<string>();
-        public string[] Teachings()=>taught.ToArray();
         public string Understanding="",Stage="",Gap="";
-        public void Teach(string topic,string reply)
-        {
-            string item=(Excerpt(topic??"",48)+" "+reply).Trim();
-            if(item.Length==0)return;
-            taught.Remove(item);taught.Add(item);
-            if(taught.Count>20)taught.RemoveAt(0);
-        }
         public void Observe(StudyResult r)
         {
             if(!r.Learning || !r.Structured)return;
@@ -107,6 +99,11 @@ namespace WeiWen
         public Question Choose(StudyResult r)
         {
             if(!r.Learning || r.Structured && (r.Disposition!="ready" || r.Gap.Length==0))return null;
+            if(r.Source!=null)
+            {
+                if(LinkApplication(r,r.Question))return r.Question;
+                r.Question=null;
+            }
             string evidence=r.Topic+" "+r.Summary+" "+r.Gap;
             return new[]{r.Question,r.Alternative}
                 .Where(q=>q!=null && !Asked(q.Text) && (!r.Structured || QuestionFusion.Linked(evidence,q.Text)))
@@ -121,7 +118,8 @@ namespace WeiWen
         public string[] Topics()=>topics.ToArray();
         public string[] AskedTexts()=>questions.ToArray();
         public void Load(Entry e){Clear();sections.AddRange(e.Notes);topics.AddRange(e.Topics);questions.AddRange(e.Asked.Skip(Math.Max(0,e.Asked.Length-100)));
-            taught.AddRange((e.Taught??Array.Empty<string>()).Reverse().Take(20).Reverse());
+            if(e.Growth!=null)taught.AddRange(e.Growth.Reverse().Take(20).Reverse().Select(x=>x.Copy()));
+            if(taught.Count==0)foreach(var note in e.Taught??Array.Empty<string>())Teach("",note);
             if(taught.Count==0 && !string.IsNullOrWhiteSpace(e.Learned))Teach("",e.Learned);
             Understanding=e.Understanding??"";Stage=e.Stage??"";}
         public bool Asked(string question)=>questions.Contains(question);
@@ -192,7 +190,7 @@ namespace WeiWen
             }
             sections.Add(Stamp(seconds)+" "+Excerpt(entry,600));
         }
-        public string Context()
+        public string Context(bool growth=true)
         {
             // Keep complete text for typical lessons. Compress older sections before
             // shortening the most recent ones, never just truncate the opening.
@@ -203,7 +201,7 @@ namespace WeiWen
             for(int i=0;i<old;i+=stride)keep.Add(Excerpt(sections[i],length));
             keep.AddRange(sections.Skip(old));
             return string.Join("\n",keep)+
-                "\n同课听懂后的复述（仅供联系，不能当作朋友原话）\n"+string.Join("\n",taught)+
+                "\n同课听懂后的复述（仅供联系，不能当作朋友原话）\n"+string.Join("\n",taught.Select(x=>growth?"["+x.Key+"] "+x.Note:x.Note))+
                 "\n上一段阶段："+Stage+"；我暂时的理解："+Understanding+"；待核对的疑惑："+Gap+
                 "\n已问过的问题（也包括跳过的）\n"+
                 string.Join("\n",questions.Skip(Math.Max(0,questions.Count-100)));
