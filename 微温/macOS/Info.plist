@@ -4,8 +4,8 @@
 <key>CFBundleName</key><string>微温</string>
 <key>CFBundleDisplayName</key><string>微温</string>
 <key>CFBundleIdentifier</key><string>com.themanfromyiyang.weiwen.mac</string>
-<key>CFBundleShortVersionString</key><string>2.9.1</string>
-<key>CFBundleVersion</key><string>29101</string>
+<key>CFBundleShortVersionString</key><string>2.9.3</string>
+<key>CFBundleVersion</key><string>29301</string>
 <key>CFBundleExecutable</key><string>Weiwen</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Weiwen.icns</string>

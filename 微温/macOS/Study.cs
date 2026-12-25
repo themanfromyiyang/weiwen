@@ -8,6 +8,11 @@ using Avalonia.Media.Imaging;
 
 namespace WeiWen;
 internal sealed partial class Session {
+    internal void Defer(double t){
+        if(!CanAnswer(Active))return;
+        if(Phase==Phase.Asking)NewPage(t,false);
+        urgent=false;
+    }
     internal void Restore(Entry record,double t){
         foreach(var item in record.Pending.Take(Capacity))AddBubble(new Question(item.Kind,item.Text),t,item.Topic);
         RestoreTurn(record.Turn,record.Next);
@@ -61,14 +66,26 @@ internal sealed partial class Companion {
     }
     Entry sleeping;
     void Sleep(){
-        Store();StopAudio();epoch++;manual=false;content="";art.Menu=false;
+        Store();StopAudio();ResetSource(Now);manual=false;art.Menu=false;
         if(entry!=null)sleeping=entry;
         entry=null;state.Sleep(Now);art.ScreenStatus="";
     }
+    bool requestedPermission;
+    bool simulatedAccess=true;
+    bool CanReadScreen()=>test?simulatedAccess:Apple.CGPreflightScreenCaptureAccess();
+    void StopCapture(string reason){
+        if(state.Sharing)Sleep();
+        art.Flash(reason,7);
+    }
+    bool CheckAccess(){
+        if(CanReadScreen())return true;
+        StopCapture("录屏未授权 · 右键查看设置");
+        return false;
+    }
     void Start(Mode mode,Entry saved=null){
-        if(mode==Mode.Cloud)return;
+        if(mode==Mode.Cloud||mode==Mode.Local&&!CheckAccess())return;
         if(entry!=null)Store();
-        StopAudio();epoch++;sleeping=null;
+        StopAudio();ResetSource(Now);sleeping=null;
         state.EndStudy(Now);state.Begin(mode,Now);art.Menu=false;art.AwakenedAt=Now;
         art.ScreenStatus="";art.Air.ShowManual=false;
         entry=saved??new Entry{Mode=mode,Title=mode==Mode.Demo?"内置演示":"新学习 "+DateTime.Now.ToString("HH:mm")};
@@ -76,43 +93,87 @@ internal sealed partial class Companion {
         manual=false;content="";next=prev=lastChange=Now;
         art.Flash(mode==Mode.Demo?"内置示例 · 不读屏":"本机识字 · 切换到课程窗口");
     }
+    Apple.Source source;
+    double validUntil,lastValid,inspectAt;
+    string warning="";
+    void ResetSource(double now){
+        epoch++;busy=false;source=default;content="";warning="";
+        validUntil=0;lastValid=inspectAt=next=now;
+    }
+    void SwitchSource(Apple.Source current,double now){
+        if(source==current)return;
+        epoch++;source=current;content="";validUntil=0;next=now;
+        // Do not carry elapsed time across applications or document windows.
+        if(state.Phase==Phase.Reading)state.ResumeAt(now,0);
+    }
+    void Accept(string read,double now){
+        warning="";
+        if(string.IsNullOrWhiteSpace(read)||read.Trim().Length<6){content="";validUntil=0;return;}
+        lastValid=now;validUntil=now+9;
+        if(content==read)return;
+        content=read;lastChange=now;
+        if(entry.Title.StartsWith("新学习")){
+            var title=Prompts.Concept(read);
+            if(title!=null)entry.Title=title;
+        }
+    }
+    int scanNumber;
     async void Scan(){
-        int current=epoch;busy=true;
+        int current=epoch,number=++scanNumber;busy=true;
+        var expected=source;
         try{
-            var read=await Apple.Read();
-            if(epoch!=current||!state.Sharing||art.Menu||settings!=null||state.Held)return;
-            if(string.IsNullOrWhiteSpace(read)){content="";return;}
-            if(content!=read){
-                content=read;lastChange=Now;
-                if(entry.Title.StartsWith("新学习")){
-                    var title=Prompts.Concept(read);
-                    if(title!=null)entry.Title=title;
+            var read=await Apple.Read(expected);
+            if(epoch!=current||!state.Sharing||art.Menu||settings!=null||state.Held||state.Phase!=Phase.Reading)return;
+            if(!CheckAccess())return;
+            SwitchSource(Apple.Front(),Now);
+            if(current==epoch)Accept(read,Now);
+        }catch(Exception ex){
+            if(current==epoch){
+                if(!CheckAccess())return;
+                if(ex is not TimeoutException){
+                    StopCapture("采集失败 · 已停止，请右键检查权限");
+                    return;
                 }
+                content="";validUntil=0;
+                warning="识字超时，稍后重试";
+                next=Now+3;
             }
-        }catch{if(epoch==current){Sleep();art.Flash("请检查系统的屏幕录制权限",7);}}
-        finally{busy=false;}
+        }finally{if(number==scanNumber)busy=false;}
     }
     void Ask(){
         if(state.Full)return;
         art.Menu=false;state.ResumeStudy(Now);manual=true;next=0;
-        if(state.Sharing)content="";
+        if(state.Sharing){epoch++;content="";validUntil=0;}
     }
     void Study(double now){
         if(!state.Live){state.Advance(now);return;}
         state.Held=settings!=null||art.Menu||art.Dragging||art.ReadingBubble;
         var dt=Math.Clamp(now-prev,0,.2);prev=now;
-        if(state.Held){lastChange=now;if(art.Menu||settings!=null)content="";}
-        if(!state.Held&&state.Sharing&&state.Phase==Phase.Reading&&now>=next&&!busy){
-            next=now+3;Scan();
+        bool reading=state.Phase==Phase.Reading&&!state.Held;
+        if(!reading){
+            lastValid=now;
+            if(art.Menu||settings!=null){content="";validUntil=0;inspectAt=next=0;}
         }
-        if(!state.Live)return;
-        bool wait=state.Sharing&&(content.Length<6||(!manual&&now-lastChange>10));
-        if(state.Sharing&&now-lastChange>120){Sleep();return;}
+        if(reading&&state.Sharing&&now>=inspectAt&&!CheckAccess())return;
+        if(reading&&state.Sharing&&!test){
+            if(now>=inspectAt){
+                inspectAt=now+.35;
+                SwitchSource(Apple.Front(),now);
+            }
+            if(source!=default&&now>=next&&!busy){next=now+3;Scan();}
+        }
+        bool wait=state.Sharing&&(content.Length<6||now>=validUntil);
+        if(state.Sharing&&reading&&wait&&now-lastValid>120){Sleep();return;}
         state.SetPause(state.Held||wait,now);
-        art.ScreenStatus=wait?"等待课程画面或字幕":"";
-        if(!state.Paused&&state.Phase==Phase.Reading){
+        art.ScreenStatus=wait?(warning.Length>0?warning:"等待课程画面或字幕"):"";
+        if(!state.Paused&&reading){
             entry.Completed+=dt;
-            if(manual||state.Sharing&&state.Elapsed>60&&now-lastChange>2)state.Hurry();
+            bool due=manual||state.Sharing&&state.Elapsed>=Session.EarliestOpportunity&&
+                (now-lastChange>=2||state.Elapsed>=Session.ReviewTarget);
+            if(due&&!busy){
+                if(state.Sharing&&!test)SwitchSource(Apple.Front(),now);
+                if(!state.Sharing||content.Length>=6)state.Hurry();
+            }
         }
         if(!state.Advance(now))return;
         var q=state.Mode==Mode.Demo?Prompts.Demo(state.NextKind,state.Turn):Prompts.Select(content,state.Turn,text=>entry.Lines.Contains("微温问  "+text));
@@ -127,6 +188,8 @@ internal sealed partial class Companion {
     internal void Test(){
         try{
             void Check(bool ok){if(!ok)throw new Exception("Failed");}
+            TestPlacement();
+            TestStudy();
             Start(Mode.Demo);Ask();Study(Now);Check(state.Bubbles.Count==1);
             Sleep();Start(Mode.Local);Check(state.Bubbles.Count==0);
             Check(Prompts.FromText("认知负荷理论\n工作记忆容量有限，复杂的界面会让学习者无法集中注意力。",Kind.Cause,0)!=null);

@@ -22,6 +22,24 @@ internal static class Apple {
         if(h.HandleDescriptor=="NSView")return Send(h.Handle,"window");
         return nint.Zero;
     }
+    // Cocoa frames are in points. Flip Y for the top-left based canvas.
+    [StructLayout(LayoutKind.Sequential)]struct FrameRect {public double X,Y,W,H;}
+    [DllImport(Obj,EntryPoint="objc_msgSend")]static extern FrameRect GetRect(nint receiver,nint method);
+    [DllImport(Obj,EntryPoint="objc_msgSend_stret")]static extern void GetRectIntel(out FrameRect rect,nint receiver,nint method);
+    [DllImport(Obj,EntryPoint="objc_msgSend")]static extern void SetPoint(nint receiver,nint method,NSPoint p);
+    static Rect ReadFrame(nint receiver,string selector){
+        FrameRect f;
+        var sel=sel_registerName(selector);
+        if(RuntimeInformation.ProcessArchitecture==Architecture.X64)GetRectIntel(out f,receiver,sel);
+        else f=GetRect(receiver,sel);
+        return new Rect(f.X,-f.Y-f.H,f.W,f.H);
+    }
+    public static Rect Frame(Window w)=>ReadFrame(Host(w),"frame");
+    public static Rect Work(Window w){
+        var screen=Send(Host(w),"screen");
+        return ReadFrame(screen!=0?screen:Send(Class("NSScreen"),"mainScreen"),"visibleFrame");
+    }
+    public static void Place(Window w,Point top)=>SetPoint(Host(w),sel_registerName("setFrameTopLeftPoint:"),new NSPoint{X=top.X,Y=-top.Y});
     public static Point Pointer(Window w,Point fallback){
         var h=Host(w);if(h==nint.Zero)return fallback;
         var p=Location(h,sel_registerName("mouseLocationOutsideOfEventStream"));
@@ -37,63 +55,120 @@ internal static class Apple {
         finally{Marshal.FreeCoTaskMem(ptr);}
     }
 
-    // Two process-lifetime Objective-C completion blocks. Only one capture is in flight.
+    [DllImport(Quartz)]
+    [return:MarshalAs(UnmanagedType.I1)]
+    internal static extern bool CGPreflightScreenCaptureAccess();
+    [DllImport(Quartz)]
+    [return:MarshalAs(UnmanagedType.I1)]
+    internal static extern bool CGRequestScreenCaptureAccess();
+
+    internal readonly record struct Source(int Pid,int Window,int Title);
+    [DllImport(Quartz)]static extern nint CGWindowListCopyWindowInfo(uint options,uint relative);
+    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]static extern void CFRelease(nint value);
+    // Query window order, not the order in SCShareableContent.windows.
+    internal static Source Front(){
+        var app=Send(Send(Class("NSWorkspace"),"sharedWorkspace"),"frontmostApplication");
+        int pid=(int)Send(app,"processIdentifier");
+        var target=Text(Send(app,"bundleIdentifier"));
+        if(pid<=0||pid==Environment.ProcessId||string.IsNullOrWhiteSpace(target)||
+            System.Text.RegularExpressions.Regex.IsMatch(target,"1password|keychain|password|wechat|messages|signal|slack|mail|wallet|terminal|bitwarden",System.Text.RegularExpressions.RegexOptions.IgnoreCase))return default;
+        var windows=CGWindowListCopyWindowInfo(17,0);
+        if(windows==0)return default;
+        try{
+            var owner=String("kCGWindowOwnerPID");var layer=String("kCGWindowLayer");
+            for(int i=0,n=(int)Send(windows,"count");i<n;i++){
+                var w=Send(windows,"objectAtIndex:",i);
+                int Number(nint k)=>(int)Send(Send(w,"objectForKey:",k),"intValue");
+                if(Number(owner)!=pid||Number(layer)!=0)continue;
+                var title=Text(Send(w,"objectForKey:",String("kCGWindowName")));
+                int id=Number(String("kCGWindowNumber"));
+                if(id<=0||Private(title))return default;
+                return new Source(pid,id,title.GetHashCode());
+            }
+            return default;
+        }finally{CFRelease(windows);}
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]delegate void Callback(nint block,nint result,nint error);
     static readonly Callback onList=SelectWindow,onImage=ReadImage;
-    static nint listBlock,imageBlock;
-    static nint Block(Callback callback){
-        var descriptor=Marshal.AllocHGlobal(16);
-        Marshal.WriteInt64(descriptor,0);Marshal.WriteInt64(descriptor,8,32);
-        var block=Marshal.AllocHGlobal(32);
-        Marshal.WriteIntPtr(block,NativeLibrary.GetExport(NativeLibrary.Load("/usr/lib/libSystem.B.dylib"),"_NSConcreteGlobalBlock"));
-        Marshal.WriteInt64(block,8,1L<<28);
-        Marshal.WriteIntPtr(block,16,Marshal.GetFunctionPointerForDelegate(callback));
-        Marshal.WriteIntPtr(block,24,descriptor);
-        return block;
+    const string SystemLib="/usr/lib/libSystem.B.dylib";
+    [DllImport(SystemLib)]static extern nint _Block_copy(nint value);
+    [DllImport(SystemLib)]static extern void _Block_release(nint value);
+    static readonly nint stackClass=NativeLibrary.GetExport(NativeLibrary.Load(SystemLib),"_NSConcreteStackBlock");
+    static readonly nint descriptor=Descriptor();
+    static nint Descriptor(){
+        var d=Marshal.AllocHGlobal(16);
+        Marshal.WriteInt64(d,0,0);Marshal.WriteInt64(d,8,40);
+        return d;
     }
-    static TaskCompletionSource<string> task;
-    static int pid;
-    static string target;
-    public static async Task<string> Read(){
-        if(!OperatingSystem.IsMacOSVersionAtLeast(14))return "";
-        if(listBlock==nint.Zero){
+    // Each copied block carries a request id, never a reference to the latest scan.
+    static unsafe nint Block(Callback callback,long token){
+        long* data=stackalloc long[5];
+        data[0]=stackClass;data[1]=0;data[2]=Marshal.GetFunctionPointerForDelegate(callback);
+        data[3]=descriptor;data[4]=token;
+        return _Block_copy((nint)data);
+    }
+    sealed class Capture(Source source){
+        public readonly Source Source=source;
+        public readonly TaskCompletionSource<string> Done=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<long,Capture> pending=new();
+    static long serial;
+    static bool loaded;
+    internal static async Task<string> Read(Source source){
+        if(source==default||!OperatingSystem.IsMacOSVersionAtLeast(14))return "";
+        if(!CGPreflightScreenCaptureAccess())throw new UnauthorizedAccessException();
+        if(!loaded){
             NativeLibrary.Load("/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit");
             NativeLibrary.Load("/System/Library/Frameworks/Vision.framework/Vision");
-            listBlock=Block(onList);imageBlock=Block(onImage);
+            loaded=true;
         }
-        var app=Send(Send(Class("NSWorkspace"),"sharedWorkspace"),"frontmostApplication");
-        pid=(int)Send(app,"processIdentifier");
-        target=Text(Send(app,"bundleIdentifier"));
-        if(pid<=0||pid==Environment.ProcessId||string.IsNullOrWhiteSpace(target)||
-            System.Text.RegularExpressions.Regex.IsMatch(target,"1password|keychain|password|wechat|messages|signal|slack|mail|wallet|terminal|bitwarden",System.Text.RegularExpressions.RegexOptions.IgnoreCase))return "";
-        task=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Send(Class("SCShareableContent"),"getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:",1,1,listBlock);
-        var result=await task.Task;
-        var front=Send(Send(Class("NSWorkspace"),"sharedWorkspace"),"frontmostApplication");
-        return (int)Send(front,"processIdentifier")==pid?result:"";
+        var job=new Capture(source);
+        long token=System.Threading.Interlocked.Increment(ref serial);
+        pending[token]=job;
+        try{
+            var b=Block(onList,token);
+            try{Send(Class("SCShareableContent"),"getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:",1,1,b);}
+            finally{_Block_release(b);}
+            return await job.Done.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        }finally{pending.TryRemove(token,out _);}
     }
-    static void SelectWindow(nint _,nint result,nint error){
+    internal static bool TestCallbacks(){
+        var b=Block(onList,-1);
+        try{
+            if(Marshal.ReadInt64(b,32)!=-1)return false;
+            SelectWindow(b,0,0);
+            return true;
+        }finally{_Block_release(b);}
+    }
+    static void SelectWindow(nint block,nint result,nint error){
+        long token=Marshal.ReadInt64(block,32);
+        if(!pending.TryGetValue(token,out var job))return;
+        var task=job.Done;
         try{
             if(result==nint.Zero){task.TrySetException(new InvalidOperationException());return;}
             var windows=Send(result,"windows");
             int count=(int)Send(windows,"count");
             for(int i=0;i<count;i++){
                 var w=Send(windows,"objectAtIndex:",i);
-                if((int)Send(Send(w,"owningApplication"),"processID")!=pid||(int)Send(w,"windowLayer")!=0)continue;
+                if((int)Send(Send(w,"owningApplication"),"processID")!=job.Source.Pid||(int)Send(w,"windowID")!=job.Source.Window||(int)Send(w,"windowLayer")!=0)continue;
                 string title=Text(Send(w,"title"));
-                if(Private(title))break;
+                if(!pending.ContainsKey(token)||Private(title)||!CGPreflightScreenCaptureAccess()||Front()!=job.Source)break;
                 var filter=Send(Send(Class("SCContentFilter"),"alloc"),"initWithDesktopIndependentWindow:",w);
                 var cfg=Send(Class("SCStreamConfiguration"),"new");
                 Send(cfg,"setShowsCursor:",0);
                 Send(cfg,"setWidth:",1600);Send(cfg,"setHeight:",1000);
-                Send(Class("SCScreenshotManager"),"captureImageWithFilter:configuration:completionHandler:",filter,cfg,imageBlock);
-                Send(filter,"release");Send(cfg,"release");return;
+                var imageBlock=Block(onImage,token);
+                try{Send(Class("SCScreenshotManager"),"captureImageWithFilter:configuration:completionHandler:",filter,cfg,imageBlock);}
+                finally{_Block_release(imageBlock);Send(filter,"release");Send(cfg,"release");}return;
             }
             task.TrySetResult("");
         }catch(Exception ex){task.TrySetException(ex);}
     }
     internal static bool Private(string s)=>System.Text.RegularExpressions.Regex.IsMatch(s,"验证码|密码|密钥|银行卡|支付|登录|隐私浏览|无痕|password|sign in|private browsing|incognito|api[ _-]?key|sk-[a-z0-9_-]{12,}",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-    static void ReadImage(nint _,nint image,nint error){
+    static void ReadImage(nint block,nint image,nint error){
+        if(!pending.TryGetValue(Marshal.ReadInt64(block,32),out var job))return;
+        var task=job.Done;
         if(image==nint.Zero){task.TrySetException(new InvalidOperationException());return;}
         var retained=CGImageRetain(image);
         Task.Run(()=>{

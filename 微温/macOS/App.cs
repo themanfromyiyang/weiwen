@@ -54,22 +54,22 @@ internal sealed partial class Companion:Window {
         Content=view=new CanvasView();
         PointerMoved+=(_,e)=>mouse=e.GetPosition(view);
         Opened+=(_,_)=>{
-            var screen=Screens.Primary;
-            var area=screen.WorkingArea;
-            Width=Math.Min(760,area.Width/screen.Scaling);
-            Height=Math.Min(610,area.Height/screen.Scaling);
-            Position=new PixelPoint(area.Right-(int)(Width*screen.Scaling),area.Bottom-(int)(Height*screen.Scaling));
-            art=view.Art=new StageArt(state,config,new Point(Width-136,Height-96),new Rect(0,0,Width,Height));
+            var area=Apple.Work(this);
+            Width=Math.Min(760,area.Width);
+            Height=Math.Min(610,area.Height);
+            Apple.Place(this,new Point(area.Right-Width,area.Bottom-Height));
+            rest=new Point(Width-136,Height-96);
+            art=view.Art=new StageArt(state,config,rest,new Rect(0,0,Width,Height));
             art.Update(Now,true);
             if(!test){if(OperatingSystem.IsMacOS())Load();timer.Interval=TimeSpan.FromMilliseconds(30);timer.Tick+=(_,_)=>Frame();timer.Start();}
         };
-        Closed+=(_,_)=>{timer.Stop();StopAudio();if(!test)Store();};
+        Closed+=(_,_)=>{timer.Stop();StopAudio();epoch++;if(!test)Store();};
         PointerPressed+=Press;PointerMoved+=Move;PointerReleased+=Release;
         PointerCaptureLost+=(_,_)=>{if(press!=ActionId.None)Cancel();};
     }
     void Cancel(){
         if(press==ActionId.Talk){StopAudio();state.Release(false,Now);}
-        press=ActionId.None;art.Cluster.Release(default);art.Dragging=false;art.Pet.Rig.Release();
+        press=ActionId.None;art.Cluster.Release(default);DropPet();
     }
     void Press(object sender,PointerPressedEventArgs e){
         if(art==null||settings!=null||press!=ActionId.None)return;
@@ -77,7 +77,7 @@ internal sealed partial class Companion:Window {
         if(id==ActionId.None)return;
         if(e.GetCurrentPoint(view).Properties.IsRightButtonPressed){Settings();return;}
         if(e.ClickCount==2&&id==ActionId.Move&&!art.Menu){art.Pat(Now);return;}
-        start=art.Anchor;press=id;travel=0;rub=Rub.Move;e.Pointer.Capture(view);
+        BeginPlacement();press=id;travel=0;rub=Rub.Move;e.Pointer.Capture(view);
         if(art.Menu&&art.Cluster.Grab(id,down))return;
         if(id==ActionId.Move||BubbleArt.IsLimb(id))shake.Begin(down,Now);
         if(id==ActionId.Talk){
@@ -87,7 +87,13 @@ internal sealed partial class Companion:Window {
     }
     void Move(object sender,PointerEventArgs e){
         if(art==null)return;
-        var p=e.GetPosition(view);Vector delta=p-down;travel=Math.Max(travel,delta.Length);
+        DragTo(e.GetPosition(view));
+    }
+    void DragTo(Point p){
+        Vector delta=p-down;
+        if(press==ActionId.Move||BubbleArt.IsLimb(press))
+            delta+=Apple.Frame(this).TopLeft-pressWindow;
+        travel=Math.Max(travel,delta.Length);
         if(art.Cluster.Holding){art.Cluster.Pull(delta);return;}
         if(press!=ActionId.Move&&!BubbleArt.IsLimb(press))return;
         if(travel<4)return;
@@ -97,30 +103,20 @@ internal sealed partial class Companion:Window {
             art.Pet.Rig.Grab(press==ActionId.Move?-1:(int)press-(int)ActionId.ArmL,art.Model(down));
             grip=art.Model(down);
         }
-        var gesture=shake.Move(p,Now);if(gesture>rub)rub=gesture;
+        var gesture=shake.Move(down+delta,Now);if(gesture>rub)rub=gesture;
         art.Effort=shake.Effort;
         var drift=dynamics.Move(grip+delta/art.Scale,(Height-p.Y)/art.Scale);
-        var next=start+drift*art.Scale;
-                art.Anchor=new Point(Math.Clamp(next.X,110,Width-110),Math.Clamp(next.Y,210,Height-72));
-        if(!test){
-            var overflow=next-art.Anchor;
-            var step=new PixelPoint((int)Math.Round(overflow.X*RenderScaling),(int)Math.Round(overflow.Y*RenderScaling));
-            var wa=Screens.ScreenFromWindow(this)?.WorkingArea??Screens.Primary.WorkingArea;
-            var current=Position;
-            var dest=new PixelPoint(Math.Clamp(current.X+step.X,wa.X,Math.Max(wa.X,wa.Right-(int)(Width*RenderScaling))),
-                Math.Clamp(current.Y+step.Y,wa.Y,Math.Max(wa.Y,wa.Bottom-(int)(Height*RenderScaling))));
-            if(dest!=current){
-                var move=new Vector((dest.X-current.X)/RenderScaling,(dest.Y-current.Y)/RenderScaling);
-                Position=dest;start-=move;down-=move;
-            }
-        }
+        cursorX=pressWindow.X+down.X+delta.X;
+        bodyDrag=press==ActionId.Move;
+        PositionPet(drift);
+        KeepVisible();
     }
     Point grip;
     void Release(object sender,PointerReleasedEventArgs e){
         if(press==ActionId.None)return;
         var p=e.GetPosition(view);var id=press;
         bool click=art.Cluster.Holding?art.Cluster.Release(p-down):art.At(p)==id&&travel<5;
-        press=ActionId.None;art.Dragging=false;art.Pet.Rig.Release();e.Pointer.Capture(null);
+        press=ActionId.None;DropPet();e.Pointer.Capture(null);
         if(id==ActionId.Talk){
             bool heard=art.Air.Heard;StopAudio();state.Release(heard,Now);art.Air.ShowManual=!heard;
             if(heard)Store();return;
@@ -149,7 +145,9 @@ internal sealed partial class Companion:Window {
             case ActionId.ConfirmErase:
                 if(ui.Selected!=entry){if(sleeping==ui.Selected)sleeping=null;entries.Remove(ui.Selected);ui.Items.Remove(ui.Selected);Store();}
                 ui.Navigate(ActionId.History,Now);break;
-            case ActionId.Silent:case ActionId.Skip:state.Finish(Now,id==ActionId.Silent);Store();break;
+            case ActionId.Skip:
+                state.Defer(Now);art.Air.ShowManual=false;art.Flash("已保留，稍后移到气泡上继续");Store();break;
+            case ActionId.Silent:state.Finish(Now,true);Store();break;
             default:ui.Navigate(id,Now);break;
         }
     }
@@ -158,14 +156,29 @@ internal sealed partial class Companion:Window {
         art.Menu=false;state.SetPause(true,Now);
         var box=new StackPanel{Spacing=12,Margin=new Thickness(24)};
         var win=settings=new Window{FontFamily=Ink.Font,Title="微温 · 设置",Width=390,SizeToContent=SizeToContent.Height,CanResize=false,Content=box,Topmost=true,WindowStartupLocation=WindowStartupLocation.CenterScreen};
-        box.Children.Add(new TextBlock{Text="微温   /   Mac 本机版",FontSize=22});
+        box.Children.Add(new TextBlock{Text="微温   /   Mac 2.9.3",FontSize=22});
         void Option(string text,Action action,bool enabled=true){
             var b=new Button{Content=text,IsEnabled=enabled,HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Stretch};
             b.Click+=(_,_)=>{win.Close();action();};box.Children.Add(b);
         }
+        bool allowed=CanReadScreen();
+        box.Children.Add(new TextBlock{Text=allowed?"录屏权限已生效":"录屏权限未生效 · 已停止读屏",FontSize=14});
+        if(!allowed){
+            Option("申请录屏权限",()=>{
+                if(!CanReadScreen()&&!requestedPermission){
+                    requestedPermission=true;
+                    Apple.CGRequestScreenCaptureAccess();
+                }
+                art.Flash(CanReadScreen()?"已授权，请手动开始共读":"允许后请退出并重新打开微温",7);
+            },!requestedPermission);
+            Option("打开系统录屏设置",()=>{
+                try{Process.Start(new ProcessStartInfo("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"){UseShellExecute=true});}
+                catch{art.Flash("请在隐私与安全性中打开录屏权限",6);}
+            });
+        }
         Option("现在提问",Ask,state.Live&&!state.Full);
         Option("试一题   ·   内置演示，不读屏",()=>Start(Mode.Demo));
-        Option("开始共读   ·   本机识字",()=>Start(Mode.Local));
+        Option("开始共读   ·   本机识字",()=>Start(Mode.Local),allowed);
         Option("一起学过的",()=>{Menu();art.Cluster.Navigate(ActionId.History,Now);},entries.Count>0||entry!=null);
         Option("休眠",Sleep,state.Live);Option("退出微温",Close);
         box.Children.Add(new TextBlock{Text="共读时识别前台窗口。请先授予屏幕录制权限。按住问题时只检测麦克风音量。学习记录保存在本机。",TextWrapping=TextWrapping.Wrap,FontSize=13});
@@ -202,7 +215,7 @@ internal sealed partial class Companion:Window {
         }
         if(state.Phase==Phase.Listening){if(t-state.Since>120)Cancel();else Meter();}
         Study(t);
-        art.Update(t,false,mouse);view.InvalidateVisual();
+        UpdatePet(t,mouse);view.InvalidateVisual();
     }
 }
 
