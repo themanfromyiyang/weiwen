@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>微温</string>
-<key>CFBundleDisplayName</key><string>微温</string>
+<key>CFBundleName</key><string>THERMIND</string>
+<key>CFBundleDisplayName</key><string>THERMIND</string>
 <key>CFBundleIdentifier</key><string>com.themanfromyiyang.weiwen.mac</string>
 <key>CFBundleShortVersionString</key><string>2.9.3</string>
 <key>CFBundleVersion</key><string>29301</string>
-<key>CFBundleExecutable</key><string>Weiwen</string>
+<key>CFBundleExecutable</key><string>THERMIND</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleIconFile</key><string>Weiwen.icns</string>
+<key>CFBundleIconFile</key><string>THERMIND.icns</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>按住问题气泡时，在本机检测你说话的音量。不会录制音频文件。</string>

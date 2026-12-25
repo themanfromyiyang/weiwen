@@ -32,6 +32,7 @@ namespace WeiWen
         public event Action<string,string> Signal;
         public bool HasInvite => pending != null || session.CanAnswer(session.Active) || IsSpeaking;
         public bool IsSpeaking => mic != null;
+        public bool Recording => wavPath!=null && mic!=null && mic.Opened;
         public bool Passive { get; private set; }
         public void SetPassive(bool value)
         {
@@ -160,7 +161,7 @@ namespace WeiWen
             if (session.Active != null && session.Phase != Phase.Dissolving)
             {
                 // Keep the floating drop in a narrow, predictable berth above the
-                // character. Its expanded text and buttons stay on the learner screen.
+                // character. Expanded text and controls follow its current monitor.
                 double age = t - session.Active.Born;
                 Point tip = stage.World(stage.Pet.Rig.Bead.XY);
                 double rise = Smooth(age / .57);
@@ -215,7 +216,7 @@ namespace WeiWen
             if (!IsSpeaking) return;
             noMic = !mic.Start();
             stage.Air.MicOn = !noMic;
-            if (noMic) Notify("fault", "麦克风不可用，可由实验员记录现场讲解");
+            if (noMic) Notify("fault", "麦克风不可用，请暂停并检查设备");
         }
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
@@ -255,7 +256,10 @@ namespace WeiWen
             byte[] wave = take.TakeAudio(path != null);
             if (detected && !heard) Notify("voice");
             Notify("release", detected ? "voice" : noMic ? "no_mic" : "silent");
-            if (wave == null) return;
+            if (wave == null) {
+                if (path != null && !noMic) Notify("fault","未收到讲解录音，请检查麦克风");
+                return;
+            }
             try
             {
                 string file = Save(path, wave);
@@ -344,7 +348,7 @@ namespace WeiWen
             pointer=PromptPoint(pointer);
             if (IsSpeaking)
             {
-                if (noMic) Center(d, "麦克风不可用，仍可讲解", 155, 175, 13, Dark[k], true, dpi);
+                if (noMic) Center(d, "未录音，请联系实验员", 155, 175, 13, Dark[k], true, dpi);
                 else
                 {
                     for (int i = 0; i < 9; i++)

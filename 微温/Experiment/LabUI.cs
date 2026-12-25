@@ -90,10 +90,35 @@ internal static class LabUI {
         }
         return Row(mark,Space(Txt(word,host?22:20,Charcoal,true),9));
     }
+    // Keep type and controls proportional at small sizes. Give any extra width
+    // or height back to the WPF layout so forms can reflow and edges stay aligned.
+    sealed class AdaptiveFrame : Decorator {
+        readonly double designWidth,designHeight;
+        readonly ScaleTransform zoom=new ScaleTransform();
+        public AdaptiveFrame(Border surface,int width,int height){
+            designWidth=width;designHeight=height;
+            surface.RenderTransform=zoom;
+            Child=surface;
+        }
+        double Scale(Size size)=>Math.Max(.001,Math.Min(size.Width/designWidth,size.Height/designHeight));
+        protected override Size MeasureOverride(Size available){
+            var size=new Size(double.IsInfinity(available.Width)?designWidth:available.Width,
+                              double.IsInfinity(available.Height)?designHeight:available.Height);
+            double scale=Scale(size);
+            Child.Measure(new Size(size.Width/scale,size.Height/scale));
+            return size;
+        }
+        protected override Size ArrangeOverride(Size size){
+            double scale=Scale(size);
+            zoom.ScaleX=zoom.ScaleY=scale;
+            Child.Arrange(new Rect(0,0,size.Width/scale,size.Height/scale));
+            return size;
+        }
+    }
     public static FrameworkElement Frame(UIElement body,int w,int h,string bg=Paper) {
-        var border=Box(body,bg,0,0);if(bg==Paper)border.Background=LabHeat.Surface;border.Width=w;border.Height=h;
+        var border=Box(body,bg,0,0);if(bg==Paper)border.Background=LabHeat.Surface;
         TextOptions.SetTextFormattingMode(border,TextFormattingMode.Ideal);
-        return new Viewbox{Child=border,Stretch=Stretch.Uniform};
+        return new AdaptiveFrame(border,w,h);
     }
     public static Border Rule(double top=14,double bottom=14) {
         var z=Box(null,Line,0,0);z.Height=1;return Space(z,0,top,0,bottom);

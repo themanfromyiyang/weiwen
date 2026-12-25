@@ -10,10 +10,15 @@ using static WeiWen.LabUI;
 
 namespace WeiWen {
 internal sealed class LabState {
-    public string Id,Name,Stage="consent",Draft="";
-    public bool Trial,Auto,Record,Accepted,Overtime;
+    public string MaterialSet,Id,Name,Stage="consent",Draft="";
+    public bool InterviewConsent,InterviewStopped,InterviewDrill;
+    public int GuideIndex;
+    public double[] GuideTime=new double[5];
+    public string DraftClip="";
+    public double DraftOffset=-1;
+    public bool Trial,Auto,Record,Accepted,ManualSteps;
     public int Plan,N;
-    public double Elapsed,At,Limit;
+    public double Elapsed,At;
     public LabRound R=new LabRound();
     public Dictionary<string,string> Background=new Dictionary<string,string>(), Overall=new Dictionary<string,string>();
     public string[] Summary=new string[4];
@@ -24,7 +29,7 @@ internal sealed class LabRound {
     public bool Sent,Skipped,Done,Left,Delayed,UserPaused,BriefDone,Invalid,VideoSkipped;
     public int VideoJumps;
     public double ForwardSeconds;
-    public double Pos,Watch,Replay,PauseTime,BudgetUsed,TailBudget,TailTalk,FirstPress=-1,FirstTailPress=-1,FirstVoice=-1,FirstView=-1,Shown=-1,Eligible=-1,LastRelease=-1,LastVoice=-1,LastSeek,T1Time,T2Time,QuizTime;
+    public double Pos,Watch,Replay,PauseTime,BudgetUsed,TailTalk,FirstPress=-1,FirstTailPress=-1,FirstVoice=-1,FirstView=-1,Shown=-1,SentAt=-1,Eligible=-1,LastRelease=-1,LastVoice=-1,LastSeek,T1Time,T2Time,QuizTime;
     public int[] Answers={-1,-1,-1,-1,-1,-1},Changes=new int[6];
     public double[] ItemTime=new double[6];
     public Dictionary<string,string> Ratings=new Dictionary<string,string>();
@@ -33,7 +38,6 @@ internal sealed class LabRound {
     public int Kind()=>Code.Length==3?Code[2]-'0':0;
     public string Invitation()=>Kind()==0?"":LabMaterials.Prompts[Unit()][Kind()-1];
     public string State()=>Timing()=='0'?"C0":Eligible<0?"N":Shown<0?"F":Skipped?"S":Done?(Delayed?"D":"R"):"I";
-    public double TimeLeft()=>Math.Max(0,(Timing()=='0'?30:60)-BudgetUsed);
     public int[] Points(){
         var q=Quiz[Unit()];return q.Select((z,i)=>Answers[i]==z.Answer?z.Points:0).ToArray();
     }
@@ -55,8 +59,10 @@ internal sealed partial class LabApp {
     bool Active=>s!=null&&!ended;
     bool InVideo=>s.Stage=="core"||s.Stage=="example";
     bool CanExplain=>s.N>0&&r.Timing()!='0'&&(InVideo||s.Stage=="review");
-    double Remaining=>Math.Max(0,s.Limit-s.At);
-    bool ReadyToSend=>Active&&!paused&&!loading&&r.Eligible>=0&&!r.Sent&&
+    // A pending bubble needs a moment to appear. A failed display must never trap the learner.
+    bool CanFinishReview=>Active&&s.Stage=="review"&&!paused&&!quitting&&!holding&&!changing&&
+        buddy?.IsSpeaking!=true&&(!r.Sent||r.Shown>=0||r.Fault!=""||s.Elapsed-r.SentAt>=3);
+    bool ReadyToSend=>Active&&!s.Auto&&!paused&&!loading&&r.Eligible>=0&&!r.Sent&&
         ((s.Stage=="waitX"&&r.Timing()=='X')||(s.Stage=="waitZ"&&r.Timing()=='Z')||(s.Stage=="example"&&r.Timing()=='Y'&&r.Pos<174.2));
     double Now=>clock.Elapsed.TotalSeconds;
     static string F(double d)=>d<0?"NA":d.ToString("0.000",CultureInfo.InvariantCulture);
@@ -75,32 +81,69 @@ internal sealed partial class LabApp {
     static string UnitCode(string c)=>ChineseUnits[c[0]-'A']+c.Substring(1);
     void Begin(string id,int plan,bool trial,bool auto){
         var run=db.Create(id,plan,trial);
-        s=new LabState{Id=run,Plan=plan,Name=id,Trial=trial,Auto=trial&&auto};
+        s=new LabState{MaterialSet=MaterialVersion,Id=run,Plan=plan,Name=id,Trial=trial,Auto=!trial||auto,ManualSteps=true};
         ended=false;paused=false;timeline.Clear();lastTick=Now;
         Save();Log("新建场次",trial?"模拟":"正式");
-        db.Put("participants","profile",Fields("anonymous",id,"plan","P"+plan.ToString("00"),"rehearsal",trial,"protocol","4.2","prompt_version","3.1","quiz_version","4.1","manual",!s.Auto,"buddy_presence","always","survey_wording","prompt_timing"));
+        db.Put("participants","profile",Fields("anonymous",id,"plan","P"+plan.ToString("00"),"rehearsal",trial,"protocol","4.4","timing_mode","self_paced","material_version",MaterialVersion,"prompt_version",PromptVersion,"quiz_version",QuizVersion,"manual",!s.Auto,"buddy_presence","always","survey_wording","prompt_timing"));
         Prepare();if(!testing)player.ResetVolume();Enter("consent");
     }
-    void RestoreRun(string id){
+    void RestoreRun(string id,bool drill=false){
         string snapshot=db.Restore(id);
         if(string.IsNullOrEmpty(snapshot))throw new InvalidDataException("此场没有可恢复的进度。");
         var saved=serializer.Deserialize<LabState>(snapshot);
         if(saved.Id!=id||saved.Plan<1||saved.Plan>12||saved.N<0||saved.N>4)throw new InvalidDataException("进度与场次不符。");
+        if(saved.MaterialSet!=MaterialVersion)
+            throw new InvalidDataException("材料版本不符。请用原版程序和视频恢复此场，避免混用题目。");
+        if(saved.InterviewStopped || (saved.Stage!="consent" && !(saved.Accepted && saved.Record && saved.InterviewConsent)))
+            throw new InvalidDataException("此场未取得两项录音同意，或已停止录音。请保留原记录，另开场次。");
+        if(drill&&(!CanDrillFrom(saved)||!db.List().Any(x=>x.Id==id&&x.Rehearsal&&x.Plan==1)))
+            throw new InvalidDataException("仅限已经同意录音且尚未提交首次估分的 P01 模拟场次。");
         s=saved;ended=false;paused=false;timeline.Clear();lastTick=Now;
         Log("恢复场次","中断时间未计入");
-        Prepare();Restage(); Save();
+        // Keep the original profile and flag any mid-session change in protocol.
+        if(!s.Trial&&!s.Auto){
+            s.Auto=true;
+            Log("恢复后改为自动发送","保留原始场次版本与历史记录");
+            db.Put("participants","profile",Fields("auto_from_s",s.Elapsed));
+        }
+        if(!s.ManualSteps){
+            s.ManualSteps=true;
+            // Old snapshots used "brief" for both the rating form and the saved waiting page.
+            if(s.Stage=="brief"&&(r.BriefDone||r.Shown<0)){
+                if(r.Shown<0)WriteBrief();
+                s.Stage=s.N==2?"break":"complete";
+            }
+            Log("恢复后改为手动推进","保留已用时间和作答");
+            db.Put("participants","profile",Fields("resume_timing_mode","self_paced","timing_from_s",s.Elapsed));
+        }
+        Prepare();
+        if(drill){
+            EnterInterviewDrill();
+            if(!testing&&!PanelVisible)ShowPanel(true);
+            return;
+        }
+        if(s.Auto&&(s.Stage=="waitX"||s.Stage=="waitZ")&&!r.Sent&&r.Eligible>=0)
+            DispatchInvitation();
+        else Restage();
+        Save();
     }
-    void Enter(string stage,double limit=0){
-        // A single-screen dashboard must not cover a required timed response.
-        if(!testing&&inlinePanel&&(stage=="t1"||stage=="t2"||stage=="quiz"||stage=="brief"||stage=="survey"))HideInlinePanel();
-        s.Stage=stage;s.At=0;s.Limit=limit;s.Overtime=false;
+    void Enter(string stage){
+        // A stale exception form must not mark a different phase or invalidate a later quiz.
+        if(!testing&&hostDialog?.Visibility==System.Windows.Visibility.Visible){
+            hostDialog.Visibility=System.Windows.Visibility.Collapsed;
+            hostDialog.Child=null;
+            Log("阶段切换","已关闭未提交的异常标记");
+        }
+        // A single-screen dashboard must not cover a required response.
+        if(!testing&&inlinePanel&&(stage=="review"||stage=="complete"||stage=="break"||stage=="t1"||stage=="t2"||stage=="quiz"||stage=="brief"||stage=="survey"))HideInlinePanel();
+        s.Stage=stage;s.At=0;
         Log("进入",StageName(stage));Save();Route();lastTick=Now;
     }
-    void Accept(bool audio){
-        if(s.Stage!="consent")return;
-        s.Accepted=true;s.Record=audio&&!s.Trial;
-        db.Put("participants","profile",Fields("consent",true,"wav_opt_in",s.Record,"consent_utc",DateTime.UtcNow.ToString("o")));
-        Log("知情同意",s.Record?"允许讲解录音":"不保存录音");Enter("profile");
+    void Accept(bool audio,bool interview){
+        if(!Active||paused||s.Stage!="consent"||!audio||!interview)return;
+        s.Accepted=true;s.Record=audio;s.InterviewConsent=interview;
+        db.Put("participants","profile",Fields("consent",true,"recording_required",true,"wav_opt_in",s.Record,"interview_wav_opt_in",s.InterviewConsent,"consent_utc",DateTime.UtcNow.ToString("o")));
+        Log("知情同意",ConsentSummary);Enter("profile");
     }
     void ProfileDone(){
         db.Put("participants","profile",s.Background);Enter("practice");
@@ -109,7 +152,7 @@ internal sealed partial class LabApp {
         if(s.N>=4)return;
         if(s.Draft!=""){Note(s.Draft);if(!testing&&draft!=null)draft.Clear();}
         ResetBuddy();s.N++;s.R=new LabRound{Code=Plan[s.Plan-1][s.N-1]};
-        Put("rounds","round",s.N,"code",r.Code,"title",Titles[r.Unit()],"timing",r.Timing(),"kind",r.Kind(),"prompt",r.Invitation(),"operator_video_jumps",0,"operator_forward_s",0,"operator_video_skip",false,"planned_budget_s",r.Timing()=='0'?30:60);
+        Put("rounds","round",s.N,"code",r.Code,"material_version",MaterialVersion,"title",Titles[r.Unit()],"timing",r.Timing(),"kind",r.Kind(),"prompt",r.Invitation(),"operator_video_jumps",0,"operator_forward_s",0,"operator_video_skip",false,"planned_budget_s","NA","timing_mode","self_paced");
         Log("开始学习",UnitCode(r.Code)+" · "+Titles[r.Unit()]);
         Enter("core");
     }
@@ -123,7 +166,7 @@ internal sealed partial class LabApp {
         if(!InVideo||paused||loading)return;
         r.Pos=b;
         if(key=="boundary"&&s.Stage=="core"){
-            r.Pos=90;Log("原理段结束");Enter("t1",15);return;
+            r.Pos=90;Log("原理段结束");Enter("t1");return;
         }
         if(key=="ended"&&s.Stage=="example"){
             VideoEnd();return;
@@ -138,7 +181,6 @@ internal sealed partial class LabApp {
         }
         if(s.Stage=="example"&&r.IsY(key,a,b)){
             Eligible(key=="pause"?"首次自主暂停":"首次主动回看");
-            if(s.Auto)SendNow();
         }
         Save();
     }
@@ -151,7 +193,6 @@ internal sealed partial class LabApp {
         Log(r.VideoSkipped?"已跳过剩余视频":"整段结束");
         if(r.Timing()=='Z'){
             Eligible(r.VideoSkipped?"实验员跳至片尾":"视频结束");
-            Enter("waitZ");if(s.Auto)SendNow();
         }else Review();
     }
     void Predict(int value){
@@ -159,18 +200,29 @@ internal sealed partial class LabApp {
         if(s.Stage=="t1"){
             r.T1=value;r.T1Time=s.At;Log("提交 T1");Put("rounds","T1",value,"T1_s",s.At);
             if(r.Timing()=='X'){
-                Eligible("T1 已提交");Enter("waitX");if(s.Auto)SendNow();
+                Eligible("T1 已提交");
             }else StartExample();
         }else if(s.Stage=="t2"){
-            r.T2=value;r.T2Time=s.At;Log("提交 T2");Put("rounds","T2",value,"T2_s",s.At);Enter("quiz",180);
+            r.T2=value;r.T2Time=s.At;Log("提交 T2");Put("rounds","T2",value,"T2_s",s.At);Enter("quiz");
         }
     }
-    void Eligible(string why){r.Eligible=s.Elapsed;r.Trigger=why;Log("可触发",why);}
+    void Eligible(string why){
+        if(r.Eligible>=0||r.Sent||r.Timing()=='0')return;
+        r.Eligible=s.Elapsed;r.Trigger=why;Log("可触发",why);
+        if(s.Auto)DispatchInvitation();
+        else if(r.Timing()=='X')Enter("waitX");
+        else if(r.Timing()=='Z')Enter("waitZ");
+    }
+    // Only a manual rehearsal accepts a button or keyboard command.
     void SendNow(){
-        if(!ReadyToSend)return;
-        r.Sent=true;Log("发出邀请",r.Code);
-        if(s.Stage=="waitX")StartExample();
-        else if(s.Stage=="waitZ")Review();
+        if(ReadyToSend)DispatchInvitation();
+    }
+    void DispatchInvitation(){
+        if(r.Sent||r.Eligible<0||r.Timing()=='0')return;
+        r.Sent=true;r.SentAt=s.Elapsed;
+        Log("发出邀请",r.Code+(s.Auto?" · 系统自动":" · 模拟手动"));
+        if(r.Timing()=='X')StartExample();
+        else if(r.Timing()=='Z')Review();
         if(!testing)buddy.Invite(r.Kind(),r.Invitation());
         Save();
     }
@@ -180,18 +232,18 @@ internal sealed partial class LabApp {
         if(s.Stage=="waitX")StartExample();else if(s.Stage=="waitZ")Review();Save();
     }
     void MarkFault(string why){r.Fault+=(r.Fault==""?"":" / ")+why;Log("异常",why);Save();}
-    void Review(){
-        r.TailBudget=r.TimeLeft();
-        if(r.TailBudget<=.01)CloseReview();else Enter("review",r.TailBudget);
-    }
+    void Review()=>Enter("review");
     void CloseReview(){
-        if(!testing)buddy.StopTalk();
-        SaveBehaviors();ResetBuddy();Enter("t2",15);
+        if(!CanFinishReview)return;
+        if(s.Auto&&r.Eligible>=0&&r.Shown<0)
+            MarkFault(r.Sent?"已发送，未检测到气泡展示":"已满足条件，未发送");
+        Log("下一步","片尾回顾 · "+F(s.At)+" 秒");
+        SaveBehaviors();ResetBuddy();Enter("t2");
     }
     void SaveBehaviors(){
-        var row=Fields("status",r.State(),"response_basis",r.FirstVoice>=0?"sound_detected":r.Presses==0?"none":r.Done?"observe_manually":"no_sound","shown",r.Shown>=0,"trigger",r.Trigger,"event_s",r.Eligible,"shown_s",r.Shown,"first_view_s",r.FirstView,"first_press_s",r.FirstPress,"voice_detected_s",r.FirstVoice,"last_release_s",r.LastRelease,
+        var row=Fields("round",s.N,"code",r.Code,"status",r.State(),"response_basis",r.FirstVoice>=0?"sound_detected":r.Presses==0?"none":r.Done?"observe_manually":"no_sound","shown",r.Shown>=0,"trigger",r.Trigger,"event_s",r.Eligible,"sent_s",r.SentAt,"shown_s",r.Shown,"first_view_s",r.FirstView,"first_press_s",r.FirstPress,"voice_detected_s",r.FirstVoice,"last_release_s",r.LastRelease,
           "views",r.Views,"presses",r.Presses,"skipped",r.Skipped,"delayed",r.Delayed,"talk_s",r.BudgetUsed+r.TailTalk,"video_talk_s",r.BudgetUsed,"tail_talk_s",r.TailTalk,
-          "review_s",Math.Max(0,r.TailBudget-r.TailTalk),"tail_before_talk_s",r.TailTalk>0?Math.Max(0,r.FirstTailPress):0,"tail_silent_after_s",r.TailTalk>0?Math.Max(0,s.Elapsed-r.LastRelease):r.TailBudget,"tail_budget_s",r.TailBudget,"pause_count",r.Pauses,"pause_s",r.PauseTime,"rewind_count",r.Rewinds,
+          "review_s",Math.Max(0,s.At-r.TailTalk),"tail_before_talk_s",r.FirstTailPress,"tail_silent_after_s",r.FirstTailPress>=0&&r.LastRelease>=0?Math.Max(0,s.Elapsed-r.LastRelease):-1d,"tail_budget_s","NA","tail_elapsed_s",s.At,"pause_count",r.Pauses,"pause_s",r.PauseTime,"rewind_count",r.Rewinds,
           "rewind_distance_s",r.Replay,"watch_s",r.Watch,"extra_s",Math.Max(0,r.Watch-180)+r.PauseTime,"fault",r.Fault,
           "first_press_latency_s",r.FirstPress<0||r.Shown<0?-1:r.FirstPress-r.Shown,"first_voice_latency_s",r.FirstVoice<0||r.Shown<0?-1:r.FirstVoice-r.Shown);
         db.Put("rounds",s.N.ToString(),row);
@@ -232,70 +284,101 @@ internal sealed partial class LabApp {
         if(r.Answers[i]>=0&&r.Answers[i]!=answer)r.Changes[i]++;
         r.Answers[i]=answer;Log("选择","Q"+(i+1)+" / "+(answer+1));Save();
     }
-    void SubmitQuiz(bool timed=false){
+    void SubmitQuiz(){
         if(s.Stage!="quiz"||paused)return;
         r.QuizTime=s.At;
         var points=r.Points();int total=points.Sum();
         for(int i=0;i<6;i++){
             var q=Quiz[r.Unit()][i];int a=r.Answers[i];
-            db.Put("answers",s.N+"-"+(i+1),Fields("round",s.N,"code",r.Code,"item",i+1,"text",q.Text,"answer",a<0?"":q.Options[a],
+            db.Put("answers",s.N+"-"+(i+1),Fields("round",s.N,"code",r.Code,"item",i+1,"quiz_version",QuizVersion,"text",q.Text,"answer",a<0?"":q.Options[a],
               "answer_number",a<0?"NA":(a+1).ToString(),"correct_answer",q.Options[q.Answer],"correct",r.Invalid?"NA":Str(a==q.Answer),"points",r.Invalid?"NA":Str(points[i]),"max_points",q.Points,"changes",r.Changes[i],"seconds",r.ItemTime[i]));
         }
         string Score(int v)=>r.Invalid?"NA":v.ToString();
         Put("rounds","A",Score(total),"abs_error",Score(Math.Abs(r.T2-total)),"bias",Score(r.T2-total),"adjustment",r.T2-r.T1,
             "concept",Score(points[0]+points[1]),"causal",Score(points[2]+points[3]),"transfer",Score(points[4]+points[5]),
-            "fault",r.Fault,"quiz_s",s.At,"timeout",timed,"invalid_quiz",r.Invalid);
+            "fault",r.Fault,"quiz_s",s.At,"timeout",false,"invalid_quiz",r.Invalid);
         s.Summary[s.N-1]=UnitCode(r.Code)+"    "+Titles[r.Unit()]+"     "+r.T1+" → "+r.T2+"    ·    "+r.State();
-        Log(timed?"测验到时交卷":"测验交卷");
-        if(r.Shown<0)r.BriefDone=true;
-        Enter("brief",30);
+        Log("测验交卷");
+        if(r.Shown>=0)Enter("brief");
+        else FinishSection();
     }
-    void SaveBrief(){
+    void WriteBrief(){
         r.BriefDone=true;
         db.Put("surveys","brief"+s.N,Fields("round",s.N,"code",r.Code,"brief1",r.Ratings.TryGetValue("brief1",out var a)?a:"NA","brief2",r.Ratings.TryGetValue("brief2",out var b)?b:"NA","shown",r.Shown>=0));
-        Log("轮末简评",r.Shown<0?"不适用":"已存档");Save();
+        Log("轮末简评",r.Shown<0?"不适用":"已存档");
     }
-    void EndBrief(){
-        if(!r.BriefDone)Log("简评到时","缺失项保留 NA");
-        SaveBrief();
-        if(s.N==2)Enter("break",120);else if(s.N==4)Enter("survey");else StartRound();
+    void FinishSection(){
+        if(!Active||paused||quitting||r.BriefDone||(s.Stage!="brief"&&!(s.Stage=="quiz"&&r.Shown<0)))return;
+        WriteBrief();
+        // Combine the second completion page with the break, so only one click is needed.
+        Enter(s.N==2?"break":"complete");
+    }
+    void StartAfterRest(LabRound round){
+        if(!Active||paused||quitting||loading||changing||holding||r!=round||
+           (s.Stage!="complete"&&s.Stage!="break"))return;
+        Log(s.N==4?"下一步":"直接开始",StageName(s.Stage)+" · "+F(s.At)+" 秒");
+        if(s.N==4)Enter("survey");else StartRound();
+    }
+    static bool CanDrillFrom(LabState v)=>v.Trial&&v.Plan==1&&v.Accepted&&v.Record&&v.InterviewConsent&&!v.InterviewStopped&&
+        ((v.N==0&&(v.Stage=="profile"||v.Stage=="practice"))||
+         (v.N==1&&v.R.T1<0&&(v.Stage=="core"||v.Stage=="t1")));
+    bool CanInterviewDrill=>Active&&s.Stage=="profile"&&CanDrillFrom(s);
+    void StartInterviewDrill(){
+        if(!CanInterviewDrill||paused||!PanelVisible||hostDialog.Visibility==System.Windows.Visibility.Visible)return;
+        EnterInterviewDrill();
+    }
+    void EnterInterviewDrill(){
+        if(!CanDrillFrom(s))return;
+        if(!string.IsNullOrWhiteSpace(s.Draft))Note(s.Draft);
+        s.Draft="";s.InterviewDrill=true;
+        db.Put("participants","profile",Fields("interview_guide","2.0","interview_drill",true));
+        Log("模拟直达访谈","参考轮次仅用于演示，未提交预测、答卷和问卷");
+        Enter("interview");
     }
     void EndSurvey(){
+        if(!Active||paused||s.Stage!="survey")return;
+        if(!string.IsNullOrWhiteSpace(s.Draft))Note(s.Draft);
+        s.Draft="";
+        db.Put("participants","profile",Fields("interview_guide","2.0"));
         db.Put("surveys","overall",s.Overall);Log("整体问卷完成");Enter("interview");
     }
-    void Note(string text){
+    void Note(string text,bool clearDraft=true){
         if(!Active||String.IsNullOrWhiteSpace(text))return;
-        db.Put("notes",Guid.NewGuid().ToString("N"),Fields("round",s.N,"stage",s.Stage,"at_s",s.Elapsed,"text",text.Trim()));
-        Log("已保存观察记录");s.Draft="";Save();
+        var row=Fields("round",s.N,"stage",s.Stage,"at_s",s.Elapsed,"text",text.Trim());
+        if(s.Stage=="interview"){
+            var page=GuidePages[s.GuideIndex];
+            if(s.InterviewDrill)row["interview_drill"]="1";
+            row["guide_step"]=(s.GuideIndex+1).ToString();
+            row["guide_title"]=page.Title;
+            row["guide_rounds"]=page.RoundKey;
+            row["round"]=s.InterviewDrill||page.RoundKey.Contains(",")?"":page.RoundKey;
+            row["audio_file"]=clearDraft&&s.DraftClip!=""?s.DraftClip:CurrentClip;
+            row["audio_s"]=F(clearDraft&&s.DraftClip!=""?s.DraftOffset:ClipOffset);
+        }
+        db.Put("notes",Guid.NewGuid().ToString("N"),row);
+        Log("已保存观察记录",s.Stage=="interview"?row["guide_title"]:"");
+        if(clearDraft){s.Draft="";s.DraftClip="";s.DraftOffset=-1;}
+        Save();
     }
     void Step(double dt){
         if(!Active||paused||loading||changing)return;
         s.Elapsed+=dt;s.At+=dt;
+        if(s.Stage=="interview")s.GuideTime[s.GuideIndex]+=dt;
         if(InVideo){
             if(!testing)r.Pos=player.Position;
-            if(holding)r.BudgetUsed=Math.Min(60,r.BudgetUsed+dt);
+            if(holding)r.BudgetUsed+=dt;
             else if(r.UserPaused)r.PauseTime+=dt;
             else r.Watch+=dt;
-            if(r.BudgetUsed>=60&&!testing&&(holding||buddy.HasInvite)){
-                buddy.StopTalk();buddy.Reset();Log("讲解额度用尽");Save();
-            }
         }
-        if(s.Stage=="review"&&holding)r.TailTalk+=Math.Min(dt,Math.Max(0,s.Limit-s.At+dt));
-        if(s.Stage=="quiz")r.ItemTime[r.Index]+=Math.Min(dt,Math.Max(0,s.Limit-s.At+dt));
-        if(s.Limit>0&&s.At>=s.Limit){
-            switch(s.Stage){
-              case "quiz":SubmitQuiz(true);break;
-              case "review":CloseReview();break;
-              case "brief":EndBrief();break;
-              case "break":StartRound();break;
-              case "t1":case "t2":if(!s.Overtime&&s.At>s.Limit+.001){s.Overtime=true;Log("预测超过 15 秒","等待独立提交");Save();}break;
-            }
-        }
+        // Elapsed time is a measurement. Only explicit actions advance learner tasks.
+        if(s.Stage=="review"&&holding)r.TailTalk+=dt;
+        if(s.Stage=="quiz")r.ItemTime[r.Index]+=dt;
     }
     void Tick(){
         var t=Now;var dt=t-lastTick;lastTick=t;
         if(!Active)return;
         if(dt>4&&!paused){PauseRun("检测到系统挂起或长时间卡顿");return;}
+        PollInterview();
         Step(dt);
         if(!paused&&t-lastSave>=1)Save();
         if(t-lastConsole>.15){lastConsole=t;Refresh();}
@@ -323,26 +406,29 @@ internal sealed partial class LabApp {
         if(frozen)paused=false;
         if(core){
             if(skip)player.Unload();else player.MoveForOperator(90);
-            r.Pos=90;Enter("t1",15);
+            r.Pos=90;Enter("t1");
         }else VideoEnd();
         if(frozen){
             PauseRun(why);canResume=resumeAllowed;
         }
         Save();Refresh();
     }
+    bool CanFast=>Active&&s.Trial&&!paused&&!holding&&!loading&&!changing&&
+        (InVideo||s.Stage=="quiz"||s.Stage=="complete"||s.Stage=="brief"||s.Stage=="break"||CanFinishReview);
     void Fast(){
-        if(!Active||!s.Trial||paused||loading)return;
+        if(!CanFast)return;
         Log("模拟快进",s.Stage);
-        if(InVideo){if(!holding){player.DemoJump();r.UserPaused=false;player.Play();}}
-        else if(s.Stage=="review"||s.Stage=="brief"||s.Stage=="break"||s.Stage=="quiz"){
-            s.At=s.Limit;Step(0);
-        }
+        if(InVideo){player.DemoJump();r.UserPaused=false;player.Play();}
+        else if(s.Stage=="review")CloseReview();
+        else if(s.Stage=="quiz")SubmitQuiz();
+        else if(s.Stage=="brief")FinishSection();
+        else StartAfterRest(r);
     }
     static string StageName(string stage){
         switch(stage){
          case "consent":return "参与说明";case "profile":return "学习情况";case "practice":return "操作练习";
          case "core":return "核心原理";case "example":return "案例演示";case "review":return "自主回顾";
-         case "t1":case "t2":return "成绩预测";case "quiz":return "闭卷测验";case "brief":return "本节回顾";
+         case "t1":case "t2":return "成绩预测";case "quiz":return "闭卷测验";case "brief":return "本节体验";case "complete":return "本节完成";
          case "break":return "课间休息";case "survey":return "学习体验";case "interview":return "交流与结束说明";
          case "waitX":case "waitZ":return "准备继续";default:return stage;
         }

@@ -27,7 +27,7 @@ $opts=@('/nologo','/nostdlib+','/noconfig','/langversion:latest','/platform:x64'
 $files=@(Get-ChildItem -Path 'src\*.cs','Experiment\Lab*.cs' | ForEach-Object FullName)
 if (!(Test-Path 'build\WeiWen.ico')) { & .\build.ps1 -OnlyTools }
 if ($Test) {
-  & $compiler @driver @opts /target:exe /out:build\LabCheck.exe /main:WeiWen.LabCheck @files Experiment\Check.cs
+  & $compiler @driver @opts /target:exe /out:build\LabCheck.exe /main:WeiWen.LabCheck @files Experiment\Check.cs Experiment\GuideChecks.cs
   if ($LASTEXITCODE) {throw 'Test build failed'}
   if ($Smoke) { & .\build\LabCheck.exe --smoke } else { & .\build\LabCheck.exe }
   if ($LASTEXITCODE) {throw 'Lab checks failed'}

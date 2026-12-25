@@ -302,6 +302,62 @@ namespace WeiWen
             });
         }
 
+        // History targets the opaque run ID, never a participant label or plan.
+        // Check the visible status again in the same transaction as the deletion.
+        public string RecordingFolder(string id)
+        {
+            if(!Guid.TryParseExact(id,"N",out var key)||id!=key.ToString("N"))
+                throw new ArgumentException("场次编号无效。");
+            var parent=Path.GetFullPath(Path.Combine(root,"recordings"));
+            var dir=Path.Combine(parent,id);
+            foreach(var p in new[]{parent,dir})
+                if(Directory.Exists(p)&&(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)
+                    throw new IOException("录音目录不能使用链接。");
+            return dir;
+        }
+        public string DeleteRun(string id,string expectedStatus)
+        {
+            if(!Guid.TryParseExact(id,"N",out var key)||id!=key.ToString("N"))
+                throw new ArgumentException("场次编号无效。");
+            lock(gate)
+            {
+                var recordings=Path.GetFullPath(Path.Combine(root,"recordings"));
+                var folder=Path.GetFullPath(Path.Combine(recordings,id));
+                if(Path.GetDirectoryName(folder)!=recordings)throw new IOException("录音路径异常。");
+                var audio=new List<string>();
+                Atomic(()=>{
+                    if(Query("SELECT 1 FROM runs WHERE session_id=? AND status=?",id,expectedStatus).Count!=1)
+                        throw new InvalidOperationException("场次已变更，请重新打开实验记录。");
+                    // Do not follow links or remove unrelated files.
+                    if(Directory.Exists(recordings)&&(File.GetAttributes(recordings)&FileAttributes.ReparsePoint)!=0 ||
+                       Directory.Exists(folder)&&(File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)
+                        throw new IOException("录音目录为链接，未删除场次。");
+                    if(Directory.Exists(folder))
+                        foreach(string path in Directory.GetFiles(folder))
+                            if(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path),
+                                @"^(?:[1-4]_[A-F][XYZ][1-4]|interview)(_[0-9]+)?\.wav$") &&
+                                (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0)
+                                audio.Add(path);
+                    foreach(string table in Tables)
+                        Query("DELETE FROM "+table+" WHERE session_id=?",id);
+                    Query("DELETE FROM events WHERE session_id=?",id);
+                    Query("DELETE FROM coding WHERE session_id=?",id);
+                    Query("DELETE FROM runs WHERE session_id=?",id);
+                });
+                if(selected==id)selected=null;
+                // A database rollback must never destroy recordings.
+                bool incomplete=false;
+                foreach(string path in audio)
+                    try{File.Delete(path);}
+                    catch(Exception e) when(e is IOException||e is UnauthorizedAccessException){incomplete=true;}
+                try{
+                    if(Directory.Exists(folder)&&!Directory.EnumerateFileSystemEntries(folder).Any())
+                        Directory.Delete(folder,false);
+                }catch(Exception e) when(e is IOException||e is UnauthorizedAccessException){incomplete=true;}
+                return incomplete?"场次已删除，部分录音文件未能清理，请检查 "+folder:null;
+            }
+        }
+
         public void Abort(string id)
         {
             lock (gate)

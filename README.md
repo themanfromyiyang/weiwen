@@ -8,7 +8,11 @@ THERMIND 是一个住在桌面角落的学习搭子。你看带字幕的视频�
 
 ![THERMIND 从头顶冒出问题，鼠标悬停展开文字，按住气泡讲解后气泡散开](微温/preview/THERMIND-question.gif)
 
+Mac 源码已合入 [PR #1](https://github.com/themanfromyiyang/weiwen/pull/1) 的修复。上方 Mac 下载链接仍为 2.9.1，未包含该修复。详情见 [Mac 构建说明](微温/macOS/README.md)。
+
 ## THERMIND 实验版
+
+当前 Windows 实验版采用手动推进。片尾回顾、估分和简评由参与者点「下一步」，测验手动交卷，课间点「直接开始」。系统仍按学习情境自动发送邀请并记录实际用时。
 
 [下载 Windows 实验程序](微温/THERMIND%20实验版.exe?raw=true) · [运行说明与试跑流程](微温/Experiment/README.md) · [实验员控制台预览](微温/preview/THERMIND实验版-实时控制台.png)
 

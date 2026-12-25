@@ -23,12 +23,13 @@ internal sealed partial class LabApp {
     // Opt-in, foreground only. Bind F8 to the current device for this launch.
     // No device paths, typed characters or unrelated key codes are stored.
     IntPtr pad;
-    bool binding,deviceOn;
-    double recentKey;
+    bool binding,deviceOn,padLost;
+    readonly System.Collections.Generic.HashSet<ushort> heldPadKeys=new System.Collections.Generic.HashSet<ushort>();
     Button padButton;
     bool Listen(bool on){
+        if(!on)heldPadKeys.Clear();
         if(deviceOn==on)return true;
-        var device=new Device{Page=1,Usage=6,Flags=on?0u:1u,Target=on?new WindowInteropHelper(home).Handle:IntPtr.Zero};
+        var device=new Device{Page=1,Usage=6,Flags=on?0x2000u:1u,Target=on?new WindowInteropHelper(home).Handle:IntPtr.Zero};
         if(!RegisterRawInputDevices(new[]{device},1,(uint)Marshal.SizeOf<Device>()))return false;
         deviceOn=on;return true;
     }
@@ -39,20 +40,36 @@ internal sealed partial class LabApp {
         if(!Listen(true)){padButton.Content="绑定失败";return;}
         binding=true;padButton.Content="请按 F8 绑定";
     }
+    void PadRemoved(IntPtr device){
+        if(device==IntPtr.Zero||device!=pad)return;
+        pad=IntPtr.Zero;padLost=true;Listen(false);
+        if(padButton!=null)padButton.Content="绑定主试键盘";
+        if(!Active)return;
+        Log("主试键盘断开","本场请使用控制台按钮，下场重新绑定");
+        if(send!=null){send.Content="发送邀请";send.ToolTip="主试键盘已断开，本场请使用面板操作。";}
+    }
     void DeviceAction(IntPtr raw){
         if(!deviceOn)return;
         uint size=(uint)Marshal.SizeOf<NativeKey>();
         if(GetRawInputData(raw,0x10000003,out var k,ref size,(uint)(8+IntPtr.Size*2))!=size||k.Type!=1||k.Device==IntPtr.Zero)return;
-        if(k.VirtualKey<119||k.VirtualKey>123||(k.Flags&1)!=0||Keyboard.Modifiers!=ModifierKeys.None)return;
+        PadKey(k,Keyboard.Modifiers);
+    }
+    void PadKey(NativeKey k,ModifierKeys mods){
+        if(k.VirtualKey<119||k.VirtualKey>123||k.Device==IntPtr.Zero)return;
+        if((k.Flags&1)!=0){
+            if(k.Device==pad)heldPadKeys.Remove(k.VirtualKey);
+            return;
+        }
+        if(mods!=ModifierKeys.None)return;
         if(binding&&home.IsActive&&k.VirtualKey==119){
             pad=k.Device;binding=false;padButton.Content="解除键盘绑定";Listen(false);return;
         }
-        if(!Active||pad!=k.Device||Now-recentKey<.6)return;
-        recentKey=Now;
+        // Ignore a held key, not a different action performed immediately after it.
+        if(!Active||pad!=k.Device||k.VirtualKey==119||!heldPadKeys.Add(k.VirtualKey))return;
         switch(k.VirtualKey){
             case 120:SendNow();break;
             case 121:if(paused)Resume();else PauseRun("主试键盘暂停");break;
-            case 122:Log("观察标记");break;
+            case 122:if(s.Stage=="interview")LogGuide("访谈标记");else Log("观察标记");break;
             case 123:if(s.Trial)Fast();break;
         }
     }

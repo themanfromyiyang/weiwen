@@ -6,10 +6,13 @@ $opts=@('-p:DisableTransitiveFrameworkReferenceDownloads=true')
 if($Feed){$opts+=@('-s',$Feed)}
 & $Dotnet restore @opts
 if($LASTEXITCODE){throw 'Restore failed'}
-$version=([xml](Get-Content -Raw Weiwen.csproj)).Project.PropertyGroup.Version
+$project=([xml](Get-Content -Raw Weiwen.csproj)).Project.PropertyGroup
+$version=$project.Version
+$name=$project.AssemblyName
 if(!$version -or !(Select-String -Path Info.plist -SimpleMatch "<key>CFBundleShortVersionString</key><string>$version</string>")){throw 'Version mismatch between Info.plist and Weiwen.csproj'}
+if(!$name -or !(Select-String -Path Info.plist -CaseSensitive -SimpleMatch "<key>CFBundleExecutable</key><string>$name</string>")){throw 'Executable name mismatch between Info.plist and Weiwen.csproj'}
 foreach($rid in 'osx-arm64','osx-x64'){
-    $app=Join-Path $Output "$rid/微温.app"
+    $app=Join-Path $Output "$rid/$name.app"
     if(Test-Path $app){throw "Use a fresh output directory: $app"}
     $bin=Join-Path $app 'Contents/MacOS'
     $res=Join-Path $app 'Contents/Resources'
@@ -17,23 +20,24 @@ foreach($rid in 'osx-arm64','osx-x64'){
     & $Dotnet publish -r $rid -c Release --no-restore --self-contained true -p:PublishSingleFile=true -p:DebugType=None -o $bin
     if($LASTEXITCODE){throw 'Publish failed'}
     Copy-Item Info.plist -Destination "$app/Contents"
-    Copy-Item Weiwen.icns,../licenses/* -Destination $res
+    Copy-Item Weiwen.icns -Destination "$res/$name.icns"
+    Copy-Item ../licenses/* -Destination $res
     if($IsMacOS){
         & /usr/bin/codesign --force --deep --sign - $app
     }else{
         & $Signer sign $app
     }
     if($LASTEXITCODE){throw 'Signing failed'}
-    $zip=Join-Path $Output "Weiwen-$version-$rid.zip"
+    $zip=Join-Path $Output "$name-$version-$rid.zip"
     if($IsMacOS){ & /usr/bin/ditto -c -k --keepParent $app $zip }
     else{
         # Preserve the Unix executable mode when a Windows host writes the Mac archive.
         $out=[IO.Compression.ZipFile]::Open($zip,[IO.Compression.ZipArchiveMode]::Create)
         try{
             foreach($f in Get-ChildItem -LiteralPath $app -File -Force -Recurse){
-                $path='微温.app/'+[IO.Path]::GetRelativePath($app,$f.FullName).Replace('\','/')
+                $path="$name.app/"+[IO.Path]::GetRelativePath($app,$f.FullName).Replace('\','/')
                 $entry=[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($out,$f.FullName,$path)
-                $entry.ExternalAttributes=if($f.Name -in 'Weiwen','createdump' -or $f.Extension -eq '.dylib'){0x81ED0000}else{0x81A40000}
+                $entry.ExternalAttributes=if($f.Name -in $name,'createdump' -or $f.Extension -eq '.dylib'){0x81ED0000}else{0x81A40000}
             }
         }finally{$out.Dispose()}
         $bytes=[IO.File]::ReadAllBytes($zip)

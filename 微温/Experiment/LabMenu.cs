@@ -27,7 +27,7 @@ internal sealed partial class LabApp {
     }
     void UpdateMenuTime(){
         if(!Active||menuProgress==null)return;
-        menuProgress.Text=InVideo?Clock(r.Pos)+" / 03:00":s.Limit>0?"剩余 "+Clock(Math.Ceiling(Remaining)):"";
+        menuProgress.Text=InVideo?Clock(r.Pos)+" / 03:00":"";
     }
     void DisplayMenu(bool show){
         if(!show){menu.Hide();menu.Content=null;menuProgress=null;return;}
@@ -60,9 +60,9 @@ internal sealed partial class LabApp {
             Add(Ends(Txt(inLesson?"第 "+s.N+" / 4 节    "+StageName(s.Stage):"微课学习",15,Mauve),menuProgress),4);
             Add(Command(available?"继续学习":minimized?"恢复学习窗口":"回到学习窗口",BackToStudy,0,Charcoal,Light,45),15);
             if(live){
-                bool fast=!paused&&!holding&&!loading&&(InVideo||s.Stage=="quiz"||s.Stage=="review"||s.Stage=="break"||s.Stage=="brief");
+                bool fast=CanFast;
                 var panel=Command(inlinePanel?"收起实验员面板":"实验员面板",TogglePanel,fast?145:0,Green,Teal);
-                Add(fast?(FrameworkElement)Row(panel,Space(Command(InVideo?"快进到下一步":s.Stage=="quiz"?"模拟交卷":"跳过倒计时",Fast,141),10)):panel);
+                Add(fast?(FrameworkElement)Row(panel,Space(Command(InVideo?"快进到下一步":s.Stage=="quiz"?"模拟交卷":"模拟下一步",Fast,141),10)):panel);
             }
             Add(Rule(),14);
             var row=Row();
@@ -78,6 +78,7 @@ internal sealed partial class LabApp {
         double w=Math.Ceiling(outer.DesiredSize.Width),h=Math.Ceiling(outer.DesiredSize.Height);
         menu.Content=outer;menu.Width=w;menu.Height=h;
         var p=buddy.Anchor;
+        var work=buddy.CurrentArea;
         double x=p.X>work.Left+work.Width*.5?p.X-w-98:p.X+98;
         double y=p.Y-h+42;
         if((!buddy.HasInvite||buddy.Passive)&&p.Y-work.Top>=h+185){

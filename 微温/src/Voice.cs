@@ -51,6 +51,16 @@ namespace WeiWen
         IntPtr device=IntPtr.Zero;
         readonly System.IO.MemoryStream pcm;
         public Voice(bool record=false){if(record)pcm=new System.IO.MemoryStream();}
+        // Optional streaming sink for long local recordings in the experiment.
+        internal int SampleRate => rate;
+        internal int BufferedBytes => pcm==null?0:(int)pcm.Length;
+        internal void DrainPcm(System.IO.Stream output)
+        {
+            if(BufferedBytes==0)return;
+            output.Write(pcm.GetBuffer(),0,BufferedBytes);
+            Array.Clear(pcm.GetBuffer(),0,BufferedBytes);
+            pcm.SetLength(0);
+        }
         public byte[] TakeAudio(bool send)
         {
             if(pcm==null)return null;

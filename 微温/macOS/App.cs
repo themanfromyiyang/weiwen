@@ -14,7 +14,10 @@ namespace WeiWen;
 public sealed class MacApp:Application {
     [STAThread] public static void Main(string[] args)=>AppBuilder.Configure<MacApp>().UsePlatformDetect()
         .StartWithClassicDesktopLifetime(args);
-    public override void Initialize()=>Styles.Add(new FluentTheme());
+    public override void Initialize(){
+        Name=Brand.Name;
+        Styles.Add(new FluentTheme());
+    }
     public override void OnFrameworkInitializationCompleted(){
         if(ApplicationLifetime is IClassicDesktopStyleApplicationLifetime life){
             var test=life.Args?.Contains("--self-test")==true;
@@ -47,7 +50,7 @@ internal sealed partial class Companion:Window {
         public override void Render(DrawingContext d){Art?.Paint(new Painter(d));}
     }
     public Companion(bool testing){
-        test=testing;Title="微温";Width=760;Height=610;
+        test=testing;Title=Brand.Name;Width=760;Height=610;
         CanResize=false;SystemDecorations=SystemDecorations.None;
         Background=Brushes.Transparent;TransparencyLevelHint=new[]{WindowTransparencyLevel.Transparent};
         Topmost=true;ShowActivated=false;ShowInTaskbar=false;
@@ -155,8 +158,8 @@ internal sealed partial class Companion:Window {
         if(settings!=null)return;
         art.Menu=false;state.SetPause(true,Now);
         var box=new StackPanel{Spacing=12,Margin=new Thickness(24)};
-        var win=settings=new Window{FontFamily=Ink.Font,Title="微温 · 设置",Width=390,SizeToContent=SizeToContent.Height,CanResize=false,Content=box,Topmost=true,WindowStartupLocation=WindowStartupLocation.CenterScreen};
-        box.Children.Add(new TextBlock{Text="微温   /   Mac 2.9.3",FontSize=22});
+        var win=settings=new Window{FontFamily=Ink.Font,Title=Brand.Name+" · 设置",Width=390,SizeToContent=SizeToContent.Height,CanResize=false,Content=box,Topmost=true,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        box.Children.Add(new TextBlock{Text=Brand.Name+"   /   Mac 2.9.3",FontSize=22});
         void Option(string text,Action action,bool enabled=true){
             var b=new Button{Content=text,IsEnabled=enabled,HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Stretch};
             b.Click+=(_,_)=>{win.Close();action();};box.Children.Add(b);
@@ -169,7 +172,7 @@ internal sealed partial class Companion:Window {
                     requestedPermission=true;
                     Apple.CGRequestScreenCaptureAccess();
                 }
-                art.Flash(CanReadScreen()?"已授权，请手动开始共读":"允许后请退出并重新打开微温",7);
+                art.Flash(CanReadScreen()?"已授权，请手动开始共读":"允许后请退出并重新打开 THERMIND",7);
             },!requestedPermission);
             Option("打开系统录屏设置",()=>{
                 try{Process.Start(new ProcessStartInfo("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"){UseShellExecute=true});}
@@ -180,7 +183,7 @@ internal sealed partial class Companion:Window {
         Option("试一题   ·   内置演示，不读屏",()=>Start(Mode.Demo));
         Option("开始共读   ·   本机识字",()=>Start(Mode.Local),allowed);
         Option("一起学过的",()=>{Menu();art.Cluster.Navigate(ActionId.History,Now);},entries.Count>0||entry!=null);
-        Option("休眠",Sleep,state.Live);Option("退出微温",Close);
+        Option("休眠",Sleep,state.Live);Option("退出 "+Brand.Name,Close);
         box.Children.Add(new TextBlock{Text="共读时识别前台窗口。请先授予屏幕录制权限。按住问题时只检测麦克风音量。学习记录保存在本机。",TextWrapping=TextWrapping.Wrap,FontSize=13});
         var fade=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)};
         double start=Now,from=0;

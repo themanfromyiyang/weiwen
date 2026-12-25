@@ -20,6 +20,7 @@ internal sealed partial class Session {
 }
 internal sealed partial class Companion {
     static readonly JsonSerializerOptions Json=new(){IncludeFields=true};
+    // Keep the original directory so the session history and its local key stay together.
     static readonly string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Library","Application Support","Weiwen");
     static string file=>Path.Combine(folder,"sessions.bin");
     List<Entry> entries=new();
@@ -145,6 +146,10 @@ internal sealed partial class Companion {
         art.Menu=false;state.ResumeStudy(Now);manual=true;next=0;
         if(state.Sharing){epoch++;content="";validUntil=0;}
     }
+    bool AlreadyAsked(string text){
+        string line=Entry.QuestionPrefix+text;
+        return entry.Lines.Any(s=>Entry.DisplayLine(s)==line);
+    }
     void Study(double now){
         if(!state.Live){state.Advance(now);return;}
         state.Held=settings!=null||art.Menu||art.Dragging||art.ReadingBubble;
@@ -176,13 +181,13 @@ internal sealed partial class Companion {
             }
         }
         if(!state.Advance(now))return;
-        var q=state.Mode==Mode.Demo?Prompts.Demo(state.NextKind,state.Turn):Prompts.Select(content,state.Turn,text=>entry.Lines.Contains("微温问  "+text));
+        var q=state.Mode==Mode.Demo?Prompts.Demo(state.NextKind,state.Turn):Prompts.Select(content,state.Turn,AlreadyAsked);
         manual=false;
-        if(q==null||state.Mode!=Mode.Demo&&entry.Lines.Contains("微温问  "+q.Text)){
+        if(q==null||state.Mode!=Mode.Demo&&AlreadyAsked(q.Text)){
             state.ResumeAt(now,0);art.Flash("等一点新内容");return;
         }
         if(state.Present(q,state.Generation,now,entry.Title)){
-            art.Born=now;art.Air.ShowManual=false;entry.Lines.Add("微温问  "+q.Text);Store();
+            art.Born=now;art.Air.ShowManual=false;entry.Lines.Add(Entry.QuestionPrefix+q.Text);Store();
         }
     }
     internal void Test(){
@@ -190,7 +195,11 @@ internal sealed partial class Companion {
             void Check(bool ok){if(!ok)throw new Exception("Failed");}
             TestPlacement();
             TestStudy();
+            Check(Title=="THERMIND"&&Application.Current.Name==Title);
             Start(Mode.Demo);Ask();Study(Now);Check(state.Bubbles.Count==1);
+            Check(entry.Lines.Single().StartsWith("THERMIND 问  ")&&AlreadyAsked(state.Bubbles.First().Question.Text));
+            entry.Lines.Add("微温问  旧记录");
+            Check(AlreadyAsked("旧记录")&&!AlreadyAsked("未问过的题"));
             Sleep();Start(Mode.Local);Check(state.Bubbles.Count==0);
             Check(Prompts.FromText("认知负荷理论\n工作记忆容量有限，复杂的界面会让学习者无法集中注意力。",Kind.Cause,0)!=null);
             Check(Apple.Private("输入密码"));Menu();
@@ -198,7 +207,7 @@ internal sealed partial class Companion {
             for(int i=0;i<=30;i++){art.Update(t+i*.05);view.InvalidateVisual();using var bitmap=new RenderTargetBitmap(new PixelSize(760,610));bitmap.Render(view);if(i==30)bitmap.Save("mac-menu.png");}
             Check(art.Cluster.Hit(art.Panel.TopLeft+new Vector(136,0))==ActionId.History);
             art.Cluster.Reverse(t+1.5);art.Update(t+3);Check(!art.Menu);
-            File.WriteAllText("mac-test.txt","Passed: rendering, menu, reverse, session, demo, privacy, local prompt.");
+            File.WriteAllText("mac-test.txt","Passed: THERMIND, legacy history, rendering, menu, reverse, session, demo, privacy, local prompt.");
         }catch(Exception ex){File.WriteAllText("mac-test.txt",ex.ToString());}
         Close();
     }

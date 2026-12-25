@@ -29,6 +29,10 @@ namespace WeiWen
             readonly Border footer = Box(null, Paper, 12, 12);
             readonly string[] tabs = { "学习结果", "讲解编码", "观察笔记", "事件明细", "答卷与问卷" };
             LabRun current;
+            bool sameMaterials;
+            static readonly string[] LegacyTitles = { "空调恒温控制", "按压式洗手液瓶", "主动降噪耳机", "不倒翁", "潜水艇沉浮", "电子墨水屏的显示原理" };
+            Border deletePrompt;
+            FrameworkElement historyContent;
             LabRun[] runs;
             Fields[] rounds, notes;
             int tab, round = 1, eventFilter, page;
@@ -64,7 +68,7 @@ namespace WeiWen
             static string Mode(LabRun r) => r.Rehearsal ? "模拟" : "正式";
             Fields Data(int i) => rounds.FirstOrDefault(d => Get(d, "row_key") == i.ToString());
             string Code(int i) => Get(Data(i),"code",LabMaterials.Plan[current.Plan - 1][i - 1]);
-            string Title(int i) => Get(Data(i),"title",LabMaterials.Titles[Code(i)[0] - 'A']);
+            string Title(int i) => Get(Data(i),"title",(sameMaterials ? LabMaterials.Titles : LegacyTitles)[Code(i)[0] - 'A']);
 
             public FrameworkElement Build(string focusId)
             {
@@ -80,9 +84,15 @@ namespace WeiWen
                     Space(Btn("返回首页", () => Move(back), 118, Light, Charcoal, 46, 15),12)));
                 nav.Height = main.Height = 646;
                 var root = Box(Col(header, Space(Split(nav, main, 258, true), 0, 15)), Paper, 0, 0);
-                root.Background=Brushes.Transparent;root.Width=1160; root.Height=760; root.Padding=new Thickness(28, 24, 28, 24);
+                root.Background=Brushes.Transparent;root.Height=760; root.Padding=new Thickness(28, 24, 28, 24);
                 Refresh(focusId);
-                return root;
+                historyContent=root;
+                deletePrompt=Box(null,"9832294A",0,0);
+                deletePrompt.Visibility=Visibility.Collapsed;
+                deletePrompt.PreviewKeyDown+=CancelOnEscape;
+                var surface=new Grid();
+                surface.Children.Add(root);surface.Children.Add(deletePrompt);
+                return surface;
             }
 
             void Refresh(string focus)
@@ -116,6 +126,8 @@ namespace WeiWen
                         Txt("创建模拟或正式场次后，就能在这里查看结果。",16,Mauve,false,6)));
                     return;
                 }
+                var profile=store.RowsFor(item.Id,"participants").FirstOrDefault(d=>Get(d,"row_key")=="profile");
+                sameMaterials=Get(profile,"material_version")==LabMaterials.MaterialVersion;
                 rounds=store.RowsFor(item.Id,"rounds");
                 notes=store.RowsFor(item.Id,"notes");
                 Render();
@@ -154,10 +166,50 @@ namespace WeiWen
                     return;
                 }
                 if(current.Status=="active")
-                    footer.Child=Ends(Txt("可以恢复最近一次保存的进度，或导出当前已有的记录。",14,Mauve),
+                    footer.Child=Ends(Txt(sameMaterials ? "可以恢复最近一次保存的进度，或导出当前已有的记录。" : "旧版材料。请用原版程序继续此场，或在此导出记录。",14,Mauve),
                         Btn("中止此场",AskAbort,116,Rose,Accent,39,15));
                 else footer.Child=Col(Txt(current.Status=="finished" ? "此场已结束，原始数据已锁定。" : "此场已中止，已采集的记录仍保留。",15,Charcoal,true),
                     Txt("导出包含原始记录与历次编码，录音文件单独保留在本机。",14,Mauve,false,2));
+            }
+            void AskDelete()
+            {
+                if(current==null||dirty){Message("请先保存本轮编码。",Accent);return;}
+                var target=current;
+                var cancel=Soft("取消",CloseDelete,110);
+                var confirm=Btn("确认删除",()=>{
+                    if(current!=target||dirty||deletePrompt.Visibility!=Visibility.Visible)return;
+                    CloseDelete();
+                    Guard(()=>{
+                        var warning=store.DeleteRun(target.Id,target.Status);
+                        Refresh(null);
+                        if(warning!=null){
+                            if(current==null)main.Child=Align(Txt(warning,16,Accent,true));
+                            else Message(warning,Accent);
+                        }
+                    });
+                },132,"AE3047",Light);
+                var title=Label(target.Anonymous+"   ·   "+Plan(target)+"   ·   "+Mode(target)+"   ·   "+Status(target),17,Charcoal,true);
+                title.ToolTip=target.Anonymous;
+                var block=Col(Txt("删除这场实验记录？",23,Charcoal,true),Space(title,0,18),
+                    Txt(Time(target.Date,"yyyy 年 M 月 d 日   HH:mm:ss")+"  开始",15,Mauve,false,4),
+                    Txt("将永久删除本场的进度、答卷、问卷、日志、编码、笔记和讲解、访谈录音。已导出的 CSV 和已有备份会保留。",16,Charcoal,false,18),
+                    Txt(!target.Rehearsal&&target.Status!="aborted"?"删除后将释放正式序列，操作无法撤销。":"仅删除选中的这一场，操作无法撤销。",15,Accent,true,12),
+                    Space(Ends(cancel,confirm),0,24));
+                block.Width=500;
+                deletePrompt.Child=Align(Box(block,Light,28,24));
+                historyContent.IsEnabled=false;
+                deletePrompt.Visibility=Visibility.Visible;
+                cancel.Focus();
+            }
+            void CancelOnEscape(object sender,System.Windows.Input.KeyEventArgs e)
+            {
+                if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;CloseDelete();}
+            }
+            void CloseDelete()
+            {
+                deletePrompt.Visibility=Visibility.Collapsed;
+                deletePrompt.Child=null;
+                historyContent.IsEnabled=true;
             }
             void AskAbort()
             {
@@ -169,11 +221,18 @@ namespace WeiWen
             }
             void Render()
             {
-                var id=Label(current.Anonymous,23,Charcoal,true); id.MaxWidth=245;
+                var id=Label(current.Anonymous,23,Charcoal,true); id.MaxWidth=172;
                 var top=Col(Row(id,Space(Chip(Plan(current)+"  ·  "+Mode(current), Teal,Green),12),Space(Chip(Status(current)),8)),
-                    Txt(Time(current.Date,"yyyy 年 M 月 d 日   HH:mm:ss")+"  开始",14,Mauve,false,1));
+                    Txt(Time(current.Date,"yyyy 年 M 月 d 日   HH:mm:ss")+"  开始    ·    "+(sameMaterials ? "材料 "+LabMaterials.MaterialVersion : "旧版材料"),14,Mauve,false,1));
                 var actions=Row();
-                if(current.Status=="active")
+                actions.Children.Add(Space(Soft("本场录音",()=>Guard(()=>{
+                    var folder=store.RecordingFolder(current.Id);
+                    if(!System.IO.Directory.Exists(folder)||!System.IO.Directory.EnumerateFiles(folder,"*.wav").Any()){
+                        Message("本场没有找到录音文件。请核对授权与事件明细。");return;
+                    }
+                    Process.Start(new ProcessStartInfo(folder){UseShellExecute=true});
+                }),110),0,0,10));
+                if(current.Status=="active" && sameMaterials)
                     actions.Children.Add(Space(Soft("恢复进度",()=>Move(()=>resume(current.Id)),112),0,0,10));
                 actions.Children.Add(Btn("导出 CSV",()=> {
                     if(dirty) {DefaultFoot();return;}
@@ -193,7 +252,8 @@ namespace WeiWen
                 DefaultFoot();
                 // The previous tree still owns footer until it is detached.
                 if(footer.Parent is Panel old) old.Children.Remove(footer);
-                main.Child=Col(Ends(top,actions),Space(strip,0,15,0,15),body,Space(footer,0,11));
+                var remove=Btn("删除此场",AskDelete,110,Rose,"A2324D",38,15);
+                main.Child=Col(Ends(top,actions),Space(Ends(strip,remove),0,15,0,15),body,Space(footer,0,11));
             }
 
             static Grid Columns(string[] text, double[] widths, bool head=false)
@@ -256,7 +316,7 @@ namespace WeiWen
                 var latest=revisions.LastOrDefault();
                 string code=Code(round);
                 string prompt=code[1]=='0' ? "自主学习。可记录参与者是否自发解释。" :
-                    Get(d,"prompt",LabMaterials.Prompts[code[0]-'A'][code[2]-'1']);
+                    Get(d,"prompt",sameMaterials ? LabMaterials.Prompts[code[0]-'A'][code[2]-'1'] : "本轮未保存原始邀请");
                 string shown=Get(d,"shown")=="1" ? "已展示" : Get(d,"shown")=="0" ? "未展示" : "展示未知";
                 var info=Box(Col(Txt(Title(round)+"    ·    "+shown+"    ·    按键 "+Get(d,"talk_s")+" 秒    ·    回顾 "+Get(d,"review_s")+" 秒",14,Mauve),
                     Txt(prompt,16,Charcoal,true,3)),Paper,12,12);
@@ -299,9 +359,17 @@ namespace WeiWen
                 foreach(var d in notes)
                 {
                     string r=Get(d,"round","");
-                    string label=string.IsNullOrEmpty(r)||r=="0" ? "全场" : "第 "+r+" 轮";
+                    string label=Get(d,"stage")=="interview"?"访谈":string.IsNullOrEmpty(r)||r=="0" ? "全场" : "第 "+r+" 轮";
                     var at=Number(Get(d,"at_s"));
                     if(at.HasValue) label+="    ·    "+Clock(at.Value);
+                    if(Get(d,"guide_step","")!=""){
+                        label="访谈 "+Get(d,"guide_step")+"  ·  "+Get(d,"guide_title");
+                        if(Get(d,"guide_rounds","")!="")label+="    ·    参考轮次 "+Get(d,"guide_rounds");
+                        if(at.HasValue)label+="    ·    全场 "+Clock(at.Value);
+                        var sec=Number(Get(d,"audio_s",""));
+                        if(Get(d,"audio_file","")!=""&&sec.HasValue)
+                            label+="    ·    "+Get(d,"audio_file")+"  "+Clock(sec.Value);
+                    }
                     p.Children.Add(Space(Box(Col(Txt(label,14,Teal,true),Txt(Get(d,"text"),16,Charcoal,false,4)),Paper,14,12),0,0,5,10));
                 }
                 return Scroll(p,377);

@@ -2,13 +2,15 @@ $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 New-Item -ItemType Directory -Force obj/shared | Out-Null
 # The simulation and desktop artwork are shared with the Windows build.
-$names='BubbleArt BubbleLayout Bubbles Colors Drop Face Gaze Gravity HeatField Interaction JelloAdapter JelloBody JelloMethods Mist Motion Powder QuestionDrop Questions Rig SleepBubble SoftMenu StageArt Suspension Thermal Dialogue Journal'.Split(' ')
+$names='Brand BubbleArt BubbleLayout Bubbles Colors Drop Face Gaze Gravity HeatField Interaction JelloAdapter JelloBody JelloMethods Mist Motion Powder QuestionDrop Questions Rig SleepBubble SoftMenu StageArt Suspension Thermal Dialogue Journal'.Split(' ')
 foreach($name in $names){
  $s=Get-Content -Raw -Encoding utf8 "../src/$name.cs"
  $s=$s.Replace("`r","")
  if($name -eq 'StageArt'){$s=$s.Substring(0,$s.IndexOf('    internal sealed class Scene'))+"}"}
  if($name -eq 'Journal'){
     $s="using System; using System.Collections.Generic; namespace WeiWen {`n"+$s.Substring($s.IndexOf('    internal sealed class Pending'),$s.IndexOf('    internal sealed class Journal')-$s.IndexOf('    internal sealed class Pending'))+"}"
+    # Teaching records depend on the cloud-only Windows features.
+    $s=$s.Replace('public Teaching[] Growth;', '')
  }
  if($name -eq 'Dialogue'){
     $s="using System; namespace WeiWen {`n"+$s.Substring($s.IndexOf('    internal sealed class ResponseLine'),$s.IndexOf('    internal sealed partial class OpenAiReader')-$s.IndexOf('    internal sealed class ResponseLine'))+$s.Substring($s.IndexOf('    internal sealed partial class Session'),$s.IndexOf('    internal sealed partial class BuddyWindow')-$s.IndexOf('    internal sealed partial class Session'))+"}"
@@ -39,5 +41,3 @@ foreach($name in $names){
  if($name -eq 'StageArt'){$s=$s.Replace('if(State.Dozing)'+[char]10+'            {','if(State.Dozing && !Menu)'+[char]10+'            {')}
  Set-Content "obj/shared/$name.cs" -Value $s -Encoding utf8
 }
-
-

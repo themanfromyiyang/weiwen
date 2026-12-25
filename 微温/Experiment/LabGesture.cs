@@ -10,6 +10,9 @@ internal sealed partial class LabBuddy {
     const double Mid=500,Floor=526;
     Window host;
     Rect bounds;
+    Rect[] displays;
+    internal Rect CurrentArea=>bounds;
+    internal Point ToDesktop(Point local)=>new Point(host.Left+local.X,host.Top+local.Y);
     Point down,prior,grip,seat;
     double travel,pressedAt;
     ActionId pressed;
@@ -20,7 +23,7 @@ internal sealed partial class LabBuddy {
     internal Point Anchor=>new Point(host.Left+Mid,host.Top+Floor);
     internal Point Head=>stage.World(stage.Pet.Rig.Head.XY);
     internal bool Moving=>stage.Dragging;
-    internal void Attach(Window window,Rect work,bool isolated){
+    internal void Attach(Window window,bool isolated){
         host=window;headless=isolated;
         host.Width=Width;host.Height=Height;
         host.Content=this;
@@ -28,19 +31,34 @@ internal sealed partial class LabBuddy {
         Desktop.Passive(host);
         HwndSource.FromHwnd(hwnd).AddHook(Filter);
         MouseLeave+=(a,b)=>{if(pressed==ActionId.None){stage.Over=ActionId.None;stage.BodyHover=false;}};
-        SetWork(work,true);
     }
-    internal void SetWork(Rect work,bool recall=false){
-        bool changed=bounds!=work;
-        bounds=work;
-        if(recall)MoveTo(new Point(work.Right-Math.Min(182,Math.Max(120,work.Width*.1075)),work.Bottom-98));
-        else if(changed)MoveTo(Anchor);
+    internal void SetDisplays(Rect[] areas,Rect study){
+        CancelPointer();
+        displays=areas;
+        bounds=study;
+        MoveTo(new Point(study.Right-Math.Min(182,Math.Max(120,study.Width*.1075)),study.Bottom-98));
+    }
+    // Use the pointer's monitor rather than the transparent host's center.
+    // Desktop coordinates may be negative or contain gaps between work areas.
+    Rect AreaAt(Point p){
+        Rect best=bounds;
+        double distance=double.PositiveInfinity;
+        foreach(var area in displays){
+            double dx=Math.Max(0,Math.Max(area.Left-p.X,p.X-area.Right));
+            double dy=Math.Max(0,Math.Max(area.Top-p.Y,p.Y-area.Bottom));
+            double d=dx*dx+dy*dy;
+            if(d<distance){best=area;distance=d;}
+        }
+        return best;
     }
     internal void MoveTo(Point at){
         var wa=bounds;
         double side=77*stage.Scale+11;
         double x=Math.Max(wa.Left+side,Math.Min(wa.Right-side,at.X));
         double y=Math.Max(wa.Top+156*stage.Scale+9,Math.Min(wa.Bottom-68*stage.Scale-5,at.Y));
+        // Keep the original grip through the seam. Clamp to a single work
+        // area only when dropping so neither the face nor its prompt is lost.
+        if(Moving&&displays.Length>1){x=at.X;y=at.Y;}
         host.Left=Math.Round(x-Mid);host.Top=Math.Round(y-Floor);
         stage.Work=new Rect(wa.Left-host.Left,wa.Top-host.Top,wa.Width,wa.Height);
         // The prompt stays reachable even when the pet is near a desktop edge.
@@ -107,16 +125,21 @@ internal sealed partial class LabBuddy {
         Vector drift=cursor-down;travel=Math.Max(travel,drift.Length);
         if(!stage.Dragging){if(travel<4)return;Contact();}
         shake.Move(cursor,Now);
-        double room=(host.Top+stage.Work.Bottom-cursor.Y)/stage.Scale;
+        var target=AreaAt(cursor);
+        bool crossed=target!=bounds;
+        bounds=target;
+        double room=(bounds.Bottom-cursor.Y)/stage.Scale;
         Vector overflow=stage.Pet.Rig.Dynamics.Move(grip+drift/stage.Scale,room);
         var next=seat+overflow*stage.Scale;
-        if((next-Anchor).Length>.49)MoveTo(next);
+        if(crossed||(next-Anchor).Length>.49)MoveTo(next);
         prior=cursor;
     }
     void CancelPointer(){
         if(pressed==ActionId.None)return;
         pressed=ActionId.None;
+        bool landed=stage.Dragging;
         stage.Dragging=false;stage.Pet.Rig.Release();stage.Over=ActionId.None;stage.BodyHover=false;
+        if(landed)MoveTo(Anchor);
         if(IsMouseCaptured)ReleaseMouseCapture();
     }
     internal void EndPointer(Point cursor){

@@ -19,7 +19,7 @@ namespace WeiWen
 
         static FrameworkElement Sheet(FrameworkElement body, FrameworkElement footer, bool center = false)
         {
-            var grid = new Grid { Width = 940, Height = 572 };
+            var grid = new Grid();
             grid.RowDefinitions.Add(new RowDefinition());
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(70) });
             if (center) body.VerticalAlignment = VerticalAlignment.Center;
@@ -30,24 +30,31 @@ namespace WeiWen
             return grid;
         }
 
-        public static FrameworkElement Consent(Action<bool> accepted, Action declined, bool rehearsal=false)
+        public static FrameworkElement Consent(Action<bool,bool> accepted, Action declined, bool rehearsal=false)
         {
             var agree = Check("我已了解本次研究的安排和数据用途，自愿参加。");
-            var audio = Check("我另行同意将正式学习时按住说话的录音保存在本机（可选）。");
-            if(rehearsal){audio.IsEnabled=false;audio.Content=Txt("模拟试跑不保存讲解录音。",16,Mauve);}
-            var next = Btn("同意并继续", () => { if (agree.IsChecked == true) accepted(audio.IsChecked == true); }, 164);
-            next.IsEnabled = false;
-            agree.Checked += (s, e) => next.IsEnabled = true;
-            agree.Unchecked += (s, e) => next.IsEnabled = false;
+            var audio = Check("我同意在微课中按住说话时录音，并保存我的讲解。");
+            var interview = Check("我同意进入访谈后自动录音，并保存双方的谈话。");
+            bool Ready() => agree.IsChecked == true && audio.IsChecked == true && interview.IsChecked == true;
+            var next = Btn("同意并继续", () => { if (Ready()) accepted(true, true); }, 164);
+            next.IsEnabled = Ready();
+            foreach (var box in new[] { agree, audio, interview })
+            {
+                box.Checked += (s, e) => next.IsEnabled = Ready();
+                box.Unchecked += (s, e) => next.IsEnabled = Ready();
+                box.Indeterminate += (s, e) => next.IsEnabled = Ready();
+            }
 
             var body = Col(
-                Txt("接下来大约需要 47 分钟。你可以随时提出休息或退出。", 22, Charcoal, true),
+                Txt(rehearsal ? "模拟试跑  ·  讲解和访谈均需录音" : "接下来大约需要 45 分钟。你可以随时提出休息或退出。", 22, Charcoal, true),
                 Txt("你将观看四段微课，预估自己的测验成绩，再完成每节课的闭卷测验。中途有一次休息，最后还有一份问卷和简短访谈。学习搭子会一直陪在桌面上，有时会请你讲一讲。你可以回应，也可以跳过。", 17, Mauve, false, 12),
-                Rule(22, 18),
+                Rule(14, 12),
                 Txt("我们会记录什么？", 18, Charcoal, true),
                 Txt("研究团队会用编号记录你的学习背景、播放和互动操作、预测分数、作答情况、问卷及现场观察，用于研究网课学习体验。程序在本机保存数据，不录屏，也不会自动上传。", 16, Mauve, false, 6),
-                Txt("只有按住说话时，系统才在本机检测麦克风音量。练习时不保存录音。你可以不授权录音，由实验员做现场记录。", 16, Mauve, false, 8),
-                Space(Box(Col(agree, audio), Paper, 14, 14), 0, 18),
+                Txt((rehearsal ? "模拟数据不计入正式实验。" : "") +
+                    "参加本场需要同意保存讲解和访谈录音。操作练习不保存录音。微课中按住说话时开始录音，松开后保存。提交整体问卷后，系统自动录制访谈。暂停时停止录音，你也可以随时退出。", 16, Mauve, false, 8),
+                Txt("请逐项确认，勾选全部三项后才能继续。", 16, Charcoal, true, 10),
+                Space(Box(Col(agree, audio, interview), Paper, 11, 14), 0, 12),
                 Txt("请先听实验员说明谁能访问数据、保存多久，以及如何联系研究团队和申请撤回数据。", 15, Mauve, false, 14));
             return Sheet(body, Ends(Soft("不参加，退出", declined, 148, 46), next));
         }
@@ -235,11 +242,11 @@ namespace WeiWen
         public static FrameworkElement Prediction(Action<int> submit)
         {
             int? value = null;
-            var done = Btn("确认提交", () => { if (value.HasValue) submit(value.Value); }, 160);
+            var done = Btn("下一步", () => { if (value.HasValue) submit(value.Value); }, 160);
             done.IsEnabled = false;
             var question = Txt(LabMaterials.Prediction, 22, Charcoal, true);
             var body = Col(question, Space(ScorePicker(v => { value = v; done.IsEnabled = true; }, false), 0, 30));
-            body.Width = 810;
+            body.MaxWidth = 1100;
             return Sheet(body, Ends(Txt("点击或拖动滑条选择分数，用方向键微调。", 15, Mauve), done), true);
         }
 
@@ -333,7 +340,7 @@ namespace WeiWen
         {
             var questions = brief ? LabMaterials.Brief : LabMaterials.Survey;
             string[] keys = questions.Select((q,i) => (brief ? "brief" : "survey") + (i+1)).ToArray();
-            var done = Btn("提交评价", submit, 140);
+            var done = Btn(brief ? "下一步" : "提交评价", submit, 140);
             var count = Txt("", 15, Mauve);
             Action update = () => {
                 int n = keys.Count(k => Get(data, k) != "");

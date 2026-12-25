@@ -20,14 +20,14 @@ internal sealed partial class LabApp {
         if(!invisible&&w.IsVisible&&w.Topmost)SetWindowPos(new WindowInteropHelper(w).Handle,new IntPtr(-1),0,0,0,0,0x13);
     }
     void DesktopBuddy(){
-        buddy.Attach(floatWin,work,invisible);
+        buddy.Attach(floatWin,invisible);
+        ResetLocation();
         InitMenu();
         buddy.MenuRequested+=DisplayMenu;
         buddy.SetPassive(true);
         buddy.Tip("THERMIND 实验版  ·  点我展开",6);
     }
     void ShowBuddy(){
-        buddy.SetWork(work);
         buddy.SetPassive(!Active||paused||!(CanExplain||s.Stage=="practice"));
         if(!floatWin.IsVisible)floatWin.Show();
         Lift(floatWin);
@@ -177,6 +177,7 @@ internal sealed partial class LabApp {
             buddy.StopTalk();
             Log(keep?"保存进度并退出程序":"参与者退出");
             Save();
+            if(!keep&&s.Stage=="interview")SaveInterviewDraft();
             if(!keep)db.Finish("aborted");
             ended=true;Keys(false);timer.Stop();player.Unload();
             buddy.Reset();floatWin.Hide();sheet.Hide();console.Hide();home.Hide();

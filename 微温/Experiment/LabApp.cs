@@ -21,7 +21,6 @@ internal sealed partial class LabApp {
     DispatcherTimer timer;
     bool invisible=false;
     bool leaving,dual,displayLost;
-    string screenName;
     Rect work,side;
     double scale=1;
     static string LabRoot()=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"THERMIND","Experiment");
@@ -35,6 +34,8 @@ internal sealed partial class LabApp {
                     e.Handled=true;
                     if(lab.Active){
                         lab.timer?.Stop();lab.player?.Pause();lab.floatWin?.Hide();lab.console?.Hide();lab.home?.Hide();
+                        try{lab.StopInterview();}catch{}
+                        try{lab.buddy?.StopTalk();}catch{}
                         try{lab.Save();}catch{}
                         MessageBox.Show("本次学习已暂停，请通知实验员从历史记录恢复。","学习暂停");
                         try{File.AppendAllText(Path.Combine(lab.root,"error.log"),DateTime.Now.ToString("s")+"  "+e.Exception.GetType().Name+"  "+e.Exception.StackTrace+Environment.NewLine);}catch{}
@@ -46,7 +47,11 @@ internal sealed partial class LabApp {
                 using(lab.db=new LabStore(lab.root)){
                     lab.SetupWindows();
                     lab.Home();lab.home.Show();lab.home.Activate();lab.ShowBuddy();
-                    app.Run();
+                    // A rehearsal shortcut always starts at consent, with both audio choices off.
+                    if(Environment.GetCommandLineArgs().Contains("--demo-p01") && lab.Missing().Length==0)
+                        app.Startup+=(sender,args)=>lab.Begin("P01-MIC",1,true,true);
+                    try{app.Run();}
+                    finally{if(lab.Active){lab.StopInterview();lab.buddy?.StopTalk();}}
                 }
                 return 0;
             }catch(Exception e){MessageBox.Show(e.Message,"THERMIND 实验版 · 启动检查");return 1;}
@@ -67,8 +72,8 @@ internal sealed partial class LabApp {
         ConfigureFrame(home,740,510);
         var mainHandle=new WindowInteropHelper(home).EnsureHandle();
         scale=HwndSource.FromHwnd(mainHandle).CompositionTarget.TransformToDevice.M11;
-        work=Area(Screen.PrimaryScreen);Place(home,LearnerArea(),1192,809);
-        console=new Window{Title="THERMIND · 绿野仙踪控制台",ShowActivated=false,FontFamily=Ink.Font,Background=B(Paper),ShowInTaskbar=false};
+        SetAreas(Selection());PlaceDesk();
+        console=new Window{Title="THERMIND · 实验监控台",ShowActivated=false,FontFamily=Ink.Font,Background=B(Paper),ShowInTaskbar=false};
         ConfigureFrame(console,740,500);
         sheet=new Window{Title="THERMIND · 学习窗口",FontFamily=Ink.Font,Background=B(Paper)};TrackWindow(sheet);Desktop.Dpi=scale;
         floatWin=Surface("学习搭子",true);floatWin.AllowsTransparency=true;floatWin.Background=Brushes.Transparent;floatWin.ShowActivated=false;
@@ -112,13 +117,14 @@ internal sealed partial class LabApp {
         for(int i=0;i<5;i++){
             if(i==3)continue; // Shift+E is local to the study windows.
             UnregisterHotKey(handle,710+i);
-            if(install&&(i!=0||pad==IntPtr.Zero)&&(i<4||s.Trial)&&!RegisterHotKey(handle,710+i,i==0?0x4000u:0x4006u,(uint)(i==4?0x4E:0x78+i))){
+            if(install&&(i!=0||(!s.Auto&&pad==IntPtr.Zero))&&(i<4||s.Trial)&&!RegisterHotKey(handle,710+i,i==0?0x4000u:0x4006u,(uint)(i==4?0x4E:0x78+i))){
                 if(i==0&&!dual&&!s.Auto)Log("使用控制台按钮发送邀请");
                 Log("快捷键被占用",i==4?"演练快进":"F"+(9+i));
             }
         }
     }
     IntPtr DispatchHotkeys(IntPtr h,int message,IntPtr key,IntPtr data,ref bool handled){
+        if(message==0xFE&&key.ToInt32()==2)PadRemoved(data);
         if(message==0xFF)DeviceAction(data);
         if(message==0x312&&Active){
             handled=true;
@@ -138,11 +144,16 @@ internal sealed partial class LabApp {
         return IntPtr.Zero;
     }
     void LostDisplay(){
-        if(!Active){work=Area(Screen.PrimaryScreen);buddy.CloseMenu();buddy.SetWork(work,true);return;}
+        buddy.CloseMenu();
+        if(!Active){
+            SetAreas(Selection());ResetLocation();
+            if(home.WindowState==WindowState.Normal)PlaceDesk();
+            if(inDashboard)Home();
+            return;
+        }
         panelArea=Rect.Empty;
-        if(displayLost){work=Area(Screen.PrimaryScreen);Arrange();return;}
         HideInlinePanel();console.Hide();dual=false;displayLost=true;player.SetTrial(s.Trial);
-        work=Area(Screen.PrimaryScreen);Arrange();
+        SetAreas(Selection());Arrange();
         PauseRun("显示器配置改变");
     }
     void Arrange(){
@@ -155,7 +166,7 @@ internal sealed partial class LabApp {
         double pw=Math.Floor(Math.Min(area.Width-extraW-32,(work.Height-extraH-88)*16/9));
         Place(player,area,pw+extraW,Math.Round(pw*9/16)+54+extraH);
         Place(sheet,area,1068+extraW,728+extraH);
-        buddy.SetWork(work);
+        ResetLocation();
     }
     void ReturnToDesk(){
         // Move private results to the controller monitor once, leaving manual
@@ -167,15 +178,15 @@ internal sealed partial class LabApp {
     }
     void Prepare(){
         if(testing)return;
-        holding=changing=loading=displayLost=inlinePanel=canResume=exitScreen=false;
+        interviewWarning="";recordingNotice=null;stopRecording=null;
+        holding=changing=loading=displayLost=inlinePanel=canResume=exitScreen=padLost=false;
         buddy.CloseMenu();panelArea=Rect.Empty;
         // Keep the formal console out of participant taskbar and Alt+Tab previews.
         console.ShowInTaskbar=s.Trial&&!invisible;
-        work=Area(Screen.PrimaryScreen);
-        var scr=Screen.AllScreens.FirstOrDefault(x=>!x.Primary&&x.DeviceName==screenName);
-        dual=scr!=null;player.SetTrial(SingleDemo);Arrange();Keys(true);home.Hide();home.Content=null;
-        if(dual){side=Area(scr);ShowPanel();}
-        Log("显示方式",dual?"双屏":"单屏隐藏");
+        var plan=Selection();preferred=plan.Key;SetAreas(plan);
+        dual=plan.Dual;player.SetTrial(SingleDemo);Arrange();Keys(true);home.Hide();home.Content=null;
+        if(dual)ShowPanel();
+        Log("显示方式",plan.Label);
     }
     void ResetBuddy(){
         holding=restorePlay=false;
@@ -183,8 +194,8 @@ internal sealed partial class LabApp {
         changing=true;buddy.Reset();changing=false;
     }
     void SetWav(){
-        if(s.Record&&s.Accepted&&s.N>0&&!s.Trial)
-            buddy.SetRecording(Path.Combine(root,"recordings",s.Id,s.N+"_"+r.Code+".wav"));
+        if(s.Record&&s.Accepted&&s.InterviewConsent&&s.N>0&&CanExplain)
+            buddy.SetRecording(Path.Combine(db.RecordingFolder(s.Id),s.N+"_"+r.Code+".wav"));
     }
     void Practice(){
         ResetBuddy();ShowBuddy();buddy.Invite(1,LabMaterials.Practice);
@@ -199,7 +210,7 @@ internal sealed partial class LabApp {
         if(testing)return;
         if(s.Stage=="t1"||s.Stage=="waitX")r.Pos=90;
         Route();
-        if(CanExplain&&r.Sent&&r.Shown>=0&&!r.Done&&!r.Skipped&&r.TimeLeft()>0)buddy.Invite(r.Kind(),r.Invitation());
+        if(CanExplain&&r.Sent&&r.Shown>=0&&!r.Done&&!r.Skipped)buddy.Invite(r.Kind(),r.Invitation());
         else if(CanExplain&&r.Sent&&r.Shown<0&&r.Fault==""&&!r.Done)buddy.Invite(r.Kind(),r.Invitation());
     }
 }

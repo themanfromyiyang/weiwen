@@ -10,7 +10,7 @@ using static WeiWen.LabMaterials;
 using static WeiWen.LabUI;
 namespace WeiWen {
 internal sealed partial class LabApp {
-    TextBlock countdown,noticeClock;
+    Button reviewNext;
     FrameworkElement priorSheet;
     string priorTitle;
     void ShowQuiz(){
@@ -18,24 +18,25 @@ internal sealed partial class LabApp {
     }
     FrameworkElement TaskContent(string title,FrameworkElement content,bool allowPause=true){
         var label=s.N>0&&s.Stage!="survey"&&s.Stage!="interview"?"第 "+s.N+" / 4 节":"微课学习";
-        countdown=Txt("",18,Teal,true);
         var top=Ends(Row(Logo(label,false),Space(Txt(" / ",19,"C6C3D0"),15,0,15),Txt(title,20,Charcoal,true)),
-            Row(countdown,Space(LearnerBar(allowPause),18)));
+            LearnerBar(allowPause));
         var card=Box(content,Light,30,19,Line);
-        card.Width=1002;card.Height=634;
-        return Frame(Space(Col(top,Space(card,0,17)),33,18,33),1068,728);
+        var layout=new DockPanel();
+        DockPanel.SetDock(top,Dock.Top);
+        layout.Children.Add(top);
+        layout.Children.Add(Space(card,0,17));
+        return Frame(Space(layout,33,18,33,21),1068,728);
     }
     void TaskPage(string title,FrameworkElement content){
         sheet.Title="THERMIND · "+title;sheet.Content=TaskContent(title,content);sheet.Show();if(!invisible&&!inlinePanel)sheet.Activate();Lift(floatWin);Refresh();
     }
     FrameworkElement Message(string header,string desc,FrameworkElement action=null,bool reserve=false){
-        noticeClock=Txt("",38,Teal,true);
-        var band=Col(Align(noticeClock),Align(Txt(header,26,Charcoal,true,14)),Align(Txt(desc,17,Mauve,false,13)),action==null?null:Space(Align(action),0,30));
+        var band=Col(Align(Txt(header,26,Charcoal,true)),Align(Txt(desc,17,Mauve,false,13)),action==null?null:Space(Align(action),0,30));
         band.Width=reserve?570:790;return Space(Align(band),0,0,reserve?310:0);
     }
     void Route(){
         if(testing)return;
-        noticeClock=countdown=null;
+        reviewNext=null;
         buddy.CloseMenu();
         if(InVideo){
             sheet.Hide();
@@ -57,34 +58,43 @@ internal sealed partial class LabApp {
               case "t1":case "t2":TaskPage("预计得分",LabForms.Prediction(Predict));break;
               case "quiz":ShowQuiz();break;
               case "review":
-                TaskPage("本节回顾",Message("请回想一下刚才学到的内容","倒计时结束后，请预估自己的测验成绩。",null,false));
+                TaskPage("本节回顾",ReviewMessage());
                 if(CanExplain)SetWav();break;
-              case "brief":
-                if(r.BriefDone||r.Shown<0)BriefWaiting();
-                else TaskPage("本节体验",LabForms.Ratings(true,r.Ratings,()=>{SaveBrief();BriefWaiting();}));break;
-              case "break":TaskPage(title,Message("休息两分钟","请暂时放松一下，期间请勿查阅学习材料或讨论答案。"));break;
+              case "brief":TaskPage(title,LabForms.Ratings(true,r.Ratings,FinishSection));break;
+              case "complete":case "break":TaskPage(title,RestMessage());break;
               case "survey":TaskPage("整体体验",LabForms.Ratings(false,s.Overall,EndSurvey));break;
-              case "interview":TaskPage("交流与结束说明",Message("四节微课都已完成，谢谢你！","请和实验员聊一聊这次学习的感受。"));break;
+              case "interview":InterviewPage();break;
               case "waitX":case "waitZ":TaskPage(title,Message("请稍候","即将进入下一步。"));break;
             }
         }
 
         ShowBuddy();Refresh();
     }
-    void BriefWaiting(){TaskPage("本节完成",Message("本节学习已完成","作答已保存，请稍候。"));}
+    FrameworkElement ReviewMessage(){
+        var round=r;
+        reviewNext=Btn("下一步",()=>{if(Active&&round==r)CloseReview();},180,Charcoal,Light,50,18);
+        reviewNext.IsEnabled=CanFinishReview;
+        return Message("请回想一下刚才学到的内容","准备好后，点击「下一步」预估自己的测验成绩。",reviewNext);
+    }
+    FrameworkElement RestMessage(){
+        var round=r;
+        bool onBreak=s.Stage=="break",last=s.N==4;
+        string hint=onBreak?"前两节的作答已保存。请休息一下，准备好后再开始第三节。":
+            last?"四节课的作答都已保存。接下来，请填写整体体验问卷。":
+            "作答已保存。准备好后，就可以开始"+Ordinal[s.N]+"了。";
+        var start=Btn(last?"下一步":"直接开始",()=>StartAfterRest(round),180,Charcoal,Light,50,18);
+        return Message(onBreak?"课间休息":"本节学习已完成",hint,start);
+    }
     void Refresh(){
         if(!Active||testing)return;
-        if(!paused&&countdown!=null){
-            string t=s.Limit==0?"":Clock(Math.Ceiling(Remaining));
-            countdown.Text=s.Overtime?"请完成预测":noticeClock!=null?"":t;
-            if(noticeClock!=null)noticeClock.Text=t;
-        }
+        if(reviewNext!=null)reviewNext.IsEnabled=CanFinishReview;
+        RefreshInterview();
         if(PanelVisible)RefreshBoard();
         UpdateMenuTime();
     }
     void PauseRun(string why){
         if(!Active||paused||testing)return;
-        paused=true;priorTitle=sheet.Title;priorSheet=sheet.Content as FrameworkElement;
+        paused=true;StopInterview();priorTitle=sheet.Title;priorSheet=sheet.Content as FrameworkElement;
         pauseReason=why;
         canResume=s.Trial||why=="申请暂停"||why=="最小化学习窗口"||why=="申请退出";
         if(holding||buddy.IsSpeaking)buddy.StopTalk();
@@ -108,14 +118,15 @@ internal sealed partial class LabApp {
     void Resume(){
         if(!paused||!Active||quitting)return;
         if(displayLost){
-            var scr=Screen.AllScreens.FirstOrDefault(x=>!x.Primary&&x.DeviceName==screenName);
-            if(scr!=null){HideInlinePanel();dual=true;side=Area(scr);player.SetTrial(false);ShowPanel();}
+            var plan=Selection();
+            if(work!=Area(plan.Study)||side!=Area(plan.Desk)){SetAreas(plan);Arrange();}
+            if(plan.Dual&&plan.Key==preferred){HideInlinePanel();dual=true;player.SetTrial(false);ShowPanel();}
             displayLost=false;
         }
         if(hostDialog!=null)hostDialog.Visibility=Visibility.Collapsed;
         RestoreWindow(sheet);RestoreWindow(player);
         buddy.CloseMenu();paused=exitScreen=false;Log("继续实验");lastTick=Now;
-        if(InVideo||s.Stage=="review")Route();
+        if(InVideo||s.Stage=="review"||s.Stage=="interview")Route();
         else{
             sheet.Title=priorTitle;sheet.Content=priorSheet;sheet.Show();if(!invisible&&!inlinePanel)sheet.Activate();
 
@@ -132,6 +143,8 @@ internal sealed partial class LabApp {
         FinalizeRun(complete);
     }
     void FinalizeRun(bool complete){
+        StopInterview();
+        if(complete&&!testing&&BlockIncompleteRecording())return;
         if(!String.IsNullOrWhiteSpace(s.Draft))Note(s.Draft);
         Log(complete?"访谈与结束说明完成":"中止实验");Save();db.Finish(complete?"finished":"aborted");ended=true;
         if(testing)return;
